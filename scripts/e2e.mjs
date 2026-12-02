@@ -1019,6 +1019,85 @@ try {
     check("hiding without the password → 401, from another site → 403", noPassword.status === 401 && crossSite.status === 403 && !hiddenAt(id), `${noPassword.status} ${crossSite.status}`);
   }
 
+  // ---------- "Co nowego": what came in since she marked it as read ----------
+  {
+    const pid = (res) => res.loc.split("/").pop().split("?")[0];
+    const page = async (p = "/panel") => plain(await (await get(p, { authorization: auth })).text());
+    const box = (h) => /<section class="box news"[\s\S]*?<\/section>/.exec(h)?.[0] ?? "";
+    const untilOf = (h) => /name="until" value="([^"]*)"/.exec(h)?.[1];
+    const seen = () => db().prepare("SELECT value FROM app_state WHERE key = 'news_seen_until'").get().value;
+    const markSeen = (until) => panel("/panel", { action: "news-seen", until });
+    /** The counts next to the tabs, e.g. "1/0/2": Terminy, Powiadomienia, Zapytania */
+    const tabs = (h) => ["/panel", "/panel/newsletter", "/panel/zapytania"]
+      .map((href) => new RegExp(`<a href="${href}"[^>]*>[^<]*<span class="fresh"[^>]*>(\\d+)`).exec(h)?.[1] ?? "0").join("/");
+    const subscribe = async (email) => {
+      await api("/api/newsletter", { email });
+      const { token } = db().prepare("SELECT token FROM subscribers WHERE email = ?").get(email);
+      return () => fetch(`${BASE}/newsletter/potwierdz?t=${token}`, { method: "POST", headers: { origin: BASE, "content-type": "application/x-www-form-urlencoded" }, body: "" });
+    };
+
+    let h = await page();
+    check("news: everything since the start is new until marked", box(h).includes("Nowe zapisy") && box(h).includes("Irena Firma") && untilOf(h) > seen(), `${untilOf(h)} ${seen()}`);
+    r = await markSeen(untilOf(h));
+    h = await page();
+    check("news: marked as read → no box, no counts", r.status === 303 && r.headers.get("location").startsWith("/panel?ok=") && !box(h) && tabs(h) === "0/0/0", `${r.headers.get("location")} ${tabs(h)}`);
+
+    const nA = pid(await create({ title: "Nowinki A", date: day(50) })), nB = pid(await create({ title: "Nowinki B", date: day(51) })), nO = pid(await create({ title: "Nowinki zapisy", date: day(52) }));
+    await panel(`/panel/termin/${nO}`, { action: "open" });
+    await api("/api/zainteresowanie", { termIds: [nA, nB], people: 3, name: "Nina Nowa", email: "nina@example.com", consent: true });
+    await api("/api/rezerwacja", { termId: nO, people: 2, name: "Roman Rezerwa", email: "roman@example.com", phone: "500 600 700", payment: "przelew", acceptedTerms: true });
+    await panel(`/panel/termin/${nO}`, { action: "add-booking", name: "Wpisana Ręcznie", email: "reczna@example.com", phone: "500 600 700", people: "1", payment: "przelew" });
+    await api("/api/zapytanie", { kind: "voucher", name: "Wera Voucher", email: "wera@example.com", message: "Poproszę voucher." });
+    const confirmNew = await subscribe("nowy-adres@example.com");
+    h = await page();
+    check("news: one entry per person, however many dates, with links to the terms", box(h).split("Nina Nowa").length === 2 && box(h).includes("Nowe zapisy (2)")
+      && box(h).includes(`href="/panel/termin/${nA}"`) && box(h).includes(`href="/panel/termin/${nB}"`) && box(h).includes("Nina Nowa, 3 os."), box(h));
+    check("news: a booking from the site, not the one she typed in", box(h).includes("Roman Rezerwa, 2 os.") && !h.includes("Wpisana Ręcznie"));
+    check("news: an inquiry with its kind; an unconfirmed address isn't on the list yet", box(h).includes("Wera Voucher") && box(h).includes(">Voucher</a>") && !h.includes("nowy-adres@example.com") && tabs(h) === "2/0/1", tabs(h));
+    const early = untilOf(h);
+    await confirmNew();
+    h = await page();
+    check("news: the address appears once confirmed", box(h).includes("nowy-adres@example.com") && tabs(h) === "2/1/1", tabs(h));
+    const [termA, termO, list, asked] = [await page(`/panel/termin/${nA}`), await page(`/panel/termin/${nO}`), await page("/panel/newsletter"), await page("/panel/zapytania")];
+    const pills = (x) => x.split("pill--new\"").length - 1;
+    check("news: the new rows are marked on their own pages, with the counts in the tabs", pills(termA) === 1 && pills(termO) === 1 && pills(list) === 1 && pills(asked) === 1 && tabs(asked) === "2/1/1",
+      `${pills(termA)} ${pills(termO)} ${pills(list)} ${pills(asked)} ${tabs(asked)}`);
+    check("news: opening the pages doesn't mark anything as read", tabs(await page()) === "2/1/1");
+    check("news: past terms have no box", !box(await page("/panel?minione")));
+
+    r = await markSeen(early);
+    h = await page();
+    check("news: what came after the page was opened stays new", tabs(h) === "0/1/0" && box(h).includes("nowy-adres@example.com") && !box(h).includes("Nina Nowa"), tabs(h));
+    await markSeen(untilOf(h));
+    const last = seen();
+    await markSeen(early);
+    check("news: a click on a page opened earlier doesn't bring read entries back", seen() === last && tabs(await page()) === "0/0/0");
+    await markSeen("2999-01-01T00:00:00.000Z");
+    check("news: never marked as read into the future", seen() <= new Date().toISOString(), seen());
+    for (const odd of ["", "zzzz", "2026-12-02"]) {
+      r = await markSeen(odd);
+      check(`news: "${odd}" isn't a time → message, nothing changes`, r.status === 303 && r.headers.get("location").startsWith("/panel?err=") && seen() < new Date().toISOString(), r.headers.get("location"));
+    }
+
+    // gone or handled before she looked: no news
+    await sleep(5);
+    await api("/api/zainteresowanie", { termIds: [nA], people: 1, name: "Wycofana Nowa", email: "wyc-nowa@example.com", consent: true });
+    await api("/api/zapytanie", { kind: "kontakt", name: "Ukryta Nowa", email: "ukr-nowa@example.com", message: "Już załatwione." });
+    await (await subscribe("wypisany-nowy@example.com"))();
+    check("news: three more entries", tabs(await page()) === "1/1/1", tabs(await page()));
+    await panel(`/panel/termin/${nA}`, { action: "interest-withdraw", interest: String(db().prepare("SELECT id FROM interest WHERE email = 'wyc-nowa@example.com'").get().id) });
+    await panel("/panel/zapytania", { action: "hide", id: String(db().prepare("SELECT id FROM inquiries WHERE email = 'ukr-nowa@example.com'").get().id) });
+    await panel("/panel/newsletter", { action: "remove", email: "wypisany-nowy@example.com" });
+    h = await page();
+    check("news: withdrawn, hidden and unsubscribed entries drop out", !box(h) && tabs(h) === "0/0/0", tabs(h));
+
+    for (let i = 1; i <= 7; i++) await (await subscribe(`wielu-${i}@example.com`))();
+    h = box(await page());
+    check("news: a long list folds after five, the rest stays on the page", h.includes("i jeszcze 2") && h.includes("(7)") && [1, 2, 3, 4, 5, 6, 7].every((i) => h.includes(`wielu-${i}@example.com`)));
+    check("news: marking needs the password and the same site", (await fetch(`${BASE}/panel`, { method: "POST", headers: { origin: BASE, "content-type": "application/x-www-form-urlencoded" }, body: "action=news-seen" })).status === 401
+      && (await fetch(`${BASE}/panel`, { method: "POST", headers: { authorization: auth, origin: "https://evil.example", "content-type": "application/x-www-form-urlencoded" }, body: "action=news-seen" })).status === 403);
+  }
+
   // ---------- CSV + misc ----------
   r = await get(`/panel/eksport?termin=${t1}`, { authorization: auth });
   const csvBytes = Buffer.from(await r.arrayBuffer());
@@ -1188,7 +1267,7 @@ try {
     // a subscriber confirmed before consent_log existed: rolling the schema back makes the next start add their row
     d.prepare("INSERT INTO subscribers (email, token, status, created_at, confirmed_at) VALUES ('stara@example.com', 'tok-stara', 'active', ?, ?)").run(ago(100), ago(99));
     // tables from later migrations go too, so their migrations can run again
-    d.exec("DROP TABLE stats_views; DROP TABLE stats_hours; DROP TABLE stats_forms; DROP TABLE stats_meta; DROP TABLE term_stats; ALTER TABLE inquiries DROP COLUMN hidden_at; DROP TABLE app_state; DROP TABLE restore_links; PRAGMA user_version = 3");
+    d.exec("DROP TABLE stats_views; DROP TABLE stats_hours; DROP TABLE stats_forms; DROP TABLE stats_meta; DROP TABLE term_stats; ALTER TABLE inquiries DROP COLUMN hidden_at; ALTER TABLE bookings DROP COLUMN by_panel; DROP TABLE app_state; DROP TABLE restore_links; PRAGMA user_version = 3");
     d.close();
     p = await start(); // the first request starts the worker, which cleans up right away
     await sleep(500);
@@ -1265,7 +1344,7 @@ try {
       const copyPath = join(rDir, "backups", "db-2026-11-20.sqlite");
       rdb.exec(`VACUUM INTO '${copyPath}'`);
       const old = new DatabaseSync(copyPath);
-      old.exec("DROP TABLE app_state; DROP TABLE restore_links; PRAGMA user_version = 6");
+      old.exec("ALTER TABLE bookings DROP COLUMN by_panel; DROP TABLE app_state; DROP TABLE restore_links; PRAGMA user_version = 6");
       old.close();
       // after the copy: R-MOVED moves to the date inside the reminder window, the reminders and the queued
       // mail go out, then things change

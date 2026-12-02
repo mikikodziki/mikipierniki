@@ -34,6 +34,10 @@ przyciskiem wysyła chętnym link do rezerwacji. Rezerwacja to przelew w 3 dni a
 adres pracowni jest już w pierwszym mailu po rezerwacji. Po wpłacie Dominika klika „Opłacone”
 i uczestnik dostaje potwierdzenie, a dzień przed warsztatami przypomnienie.
 
+**Co nowego w panelu:** po wejściu do `/panel` Dominika widzi nowe zapisy, zapytania i potwierdzone adresy
+na liście powiadomień, a zakładki mają liczniki. Wpisy znikają dopiero po kliknięciu „Oznacz jako przeczytane”
+(samo otwarcie strony nic nie zmienia, bo hasło do panelu jest wspólne). Kod: `src/server/news.ts`.
+
 Wymaga Node ≥ 22.12. Podgląd sezonu: `?sezon=swieta`, `?sezon=wielkanoc`, `?sezon=rok`.
 
 ## Struktura
@@ -53,7 +57,7 @@ src/
   layouts/Base.astro    <head>, SEO, nagłówek, stopka, pasek mobilny, sezon
   components/           wspólne klocki (Cookie, SectionHead, PageHead, InquiryForm, FaqList, Newsletter, ...)
   components/workshops/ TermCard, TermsList (z filtrami), SignupDialog (rezerwacja), InterestDialog (propozycje)
-  components/panel/     formularz terminu w panelu
+  components/panel/     formularz terminu, „Co nowego” i tabela kopii w panelu
   layouts/Panel.astro   układ panelu
   components/home/      sekcje strony głównej
   pages/                podstrony; api/ (formularze), panel/, newsletter/ i zapis/ (linki z maili)

@@ -3,6 +3,7 @@ import Panel from "@/layouts/Panel.astro";
 import { UserError } from "@/server/http";
 import { flushOutbox, retryFailed } from "@/server/mail";
 import { broadcast, subscribers, unsubscribeEmail } from "@/server/newsletter";
+import { newCheck } from "@/server/news";
 import { back } from "@/server/panel";
 
 export const prerender = false;
@@ -35,6 +36,7 @@ if (Astro.request.method === "POST") {
 }
 
 const all = subscribers();
+const isNew = newCheck();
 const active = all.filter((s) => s.status === "active");
 const pending = all.filter((s) => s.status === "pending").length;
 const dt = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw" }) : "");
@@ -81,7 +83,7 @@ const dt = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pl-P
           <tbody>
             {all.map((s) => (
               <tr class:list={{ muted: s.status !== "active" }}>
-                <td>{s.email}</td>
+                <td>{s.email}{s.status === "active" && isNew(s.confirmed_at) && <> <span class="pill pill--new">nowy</span></>}</td>
                 <td>{s.status === "active" ? "potwierdzony" : s.status === "pending" ? "czeka na potwierdzenie" : "wypisany"}</td>
                 <td>{dt(s.confirmed_at ?? s.created_at)}</td>
               </tr>

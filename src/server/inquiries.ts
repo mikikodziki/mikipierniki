@@ -1,5 +1,5 @@
 /** Inquiries from the order, private-workshop, voucher and contact forms. */
-import type { InquiryRequest } from "@/lib/types";
+import type { InquiryKind, InquiryRequest } from "@/lib/types";
 import { getDb, nowIso } from "./db";
 import { inquiryAutoreply, inquiryNotify } from "./emails";
 import { enqueue, underHourlyCap } from "./mail";
@@ -20,8 +20,11 @@ export function saveInquiry(req: InquiryRequest): void {
   enqueue(...(replied || !underHourlyCap("inquiry-autoreply") ? [notify] : [notify, inquiryAutoreply(email, req.name, req.kind)]));
 }
 
+/** Short names for the panel; the e-mails have their own (emails.ts) */
+export const inquiryKindLabel: Record<InquiryKind, string> = { zamowienie: "Zamówienie", "warsztaty-zamkniete": "Warsztaty zamknięte", voucher: "Voucher", kontakt: "Kontakt" };
+
 export interface InquiryRow {
-  id: number; kind: string; name: string; email: string; phone: string | null; message: string; details: string; created_at: string;
+  id: number; kind: InquiryKind; name: string; email: string; phone: string | null; message: string; details: string; created_at: string;
   hidden_at: string | null;
 }
 

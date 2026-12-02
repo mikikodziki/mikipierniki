@@ -37,6 +37,8 @@ export interface BookingRow {
   guardians: number | null; notes: string | null; payment: "przelew" | "voucher"; voucher_code: string | null; total: number;
   created_at: string; payment_due_at: string | null; paid_at: string | null; cancelled_at: string | null; reminded_at: string | null;
   overdue_notified_at?: string | null;
+  /** 1 when Dominika typed it in the panel */
+  by_panel: number;
 }
 
 const mailData = (b: BookingRow): BookingMailData => ({
@@ -104,11 +106,11 @@ export function createBooking(req: NewBooking, panel?: PanelAdd): BookingResult 
       voucher_code: payment === "voucher" ? (req.voucherCode ?? null) : null, total: bookingTotal(term, req.people),
       // in the panel's last 48 hours the day-before deadline may already have passed
       created_at: nowIso(), payment_due_at: status === "awaiting_payment" && payment === "przelew" ? (panel ? admitDueDate(term) : dueDate(term)) : null,
-      paid_at: status === "confirmed" ? nowIso() : null, cancelled_at: null, reminded_at: null,
+      paid_at: status === "confirmed" ? nowIso() : null, cancelled_at: null, reminded_at: null, by_panel: panel ? 1 : 0,
     };
-    db.prepare(`INSERT INTO bookings (id, term_id, status, name, email, phone, people, guardians, notes, payment, voucher_code, total, created_at, payment_due_at, paid_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(b.id, b.term_id, b.status, b.name, b.email, b.phone, b.people, b.guardians, b.notes, b.payment, b.voucher_code, b.total, b.created_at, b.payment_due_at, b.paid_at);
+    db.prepare(`INSERT INTO bookings (id, term_id, status, name, email, phone, people, guardians, notes, payment, voucher_code, total, created_at, payment_due_at, paid_at, by_panel)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(b.id, b.term_id, b.status, b.name, b.email, b.phone, b.people, b.guardians, b.notes, b.payment, b.voucher_code, b.total, b.created_at, b.payment_due_at, b.paid_at, b.by_panel);
     const d = mailData(b);
     const first = status === "waitlist" ? bookingWaitlist(d, term) : status === "confirmed" ? bookingConfirmed(d, term)
       : payment === "voucher" ? bookingVoucher(d, term) : bookingAwaitingTransfer(d, term);

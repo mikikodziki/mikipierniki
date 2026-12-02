@@ -1,0 +1,54 @@
+---
+/** "Co nowego" on the panel's start page; nothing at all when there is no news. */
+import { panelNews, type NewsItem } from "@/server/news";
+
+const news = panelNews();
+/** Longer lists fold the rest, so the terms below stay within reach */
+const SHOWN = 5;
+const groups: { title: string; href?: string; items: NewsItem[] }[] = [
+  { title: "Nowe zapisy", items: news.signups },
+  { title: "Nowe zapytania", href: "/panel/zapytania", items: news.inquiries },
+  { title: "Nowe adresy na liście powiadomień", href: "/panel/newsletter", items: news.subscribers },
+].filter((g) => g.items.length > 0);
+const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "Europe/Warsaw", dateStyle: "short", timeStyle: "short" });
+---
+{groups.length > 0 && (
+  <section class="box news" id="co-nowego">
+    <div class="head">
+      <h2>Co nowego</h2>
+      <form method="post" action="/panel">
+        <input type="hidden" name="action" value="news-seen" />
+        <input type="hidden" name="until" value={news.until} />
+        <button class="btn btn-ghost btn-small">Oznacz jako przeczytane</button>
+      </form>
+    </div>
+    {groups.map((g) => (
+      <div>
+        <h3>{g.href ? <a href={g.href}>{g.title}</a> : g.title} ({g.items.length})</h3>
+        {[g.items.slice(0, SHOWN), g.items.slice(SHOWN)].filter((part) => part.length > 0).map((part, i) => {
+          const list = (
+            <ul>
+              {part.map((n) => (
+                <li>
+                  <span><b>{n.who}</b>{n.links.length > 0 && <>{n.what ? ` · ${n.what}: ` : " · "}{n.links.map((l, j) => <>{j > 0 && "; "}<a href={l.href}>{l.label}</a></>)}</>}</span>
+                  <span class="note nw">{dt(n.at)}</span>
+                </li>
+              ))}
+            </ul>
+          );
+          return i === 0 ? list : <details><summary>i jeszcze {part.length}</summary>{list}</details>;
+        })}
+      </div>
+    ))}
+  </section>
+)}
+
+<style>
+  /* a shadow, not a border: the text stays in line with the cards below */
+  .news { box-shadow: inset 4px 0 0 var(--tan), var(--panel-shadow); }
+  .head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+  h3 { font-size: 1rem; margin-bottom: 4px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; flex-wrap: wrap; gap: 0 16px; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  details { margin-top: 8px; }
+</style>
