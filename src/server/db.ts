@@ -193,6 +193,12 @@ const migrations: (string | ((conn: DatabaseSync) => void))[] = [
     used_at TEXT
   );
   `,
+  // "Co nowego" in the panel (src/server/news.ts): starts from this upgrade, so earlier entries aren't
+  // announced as new; bookings typed in the panel are marked, since they are no news to Dominika
+  `
+  ALTER TABLE bookings ADD COLUMN by_panel INTEGER NOT NULL DEFAULT 0;
+  INSERT INTO app_state (key, value) VALUES ('news_seen_until', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+  `,
 ];
 
 /** The schema version this code expects (PRAGMA user_version after all migrations). */

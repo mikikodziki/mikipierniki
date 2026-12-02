@@ -1,11 +1,13 @@
 ---
 import Panel from "@/layouts/Panel.astro";
+import News from "@/components/panel/News.astro";
 import TermForm from "@/components/panel/TermForm.astro";
 import { termDate, timeRange, weekday, workshopTypeLabel } from "@/lib/format";
 import { site } from "@/lib/site";
 import type { TermStatus } from "@/lib/types";
 import { bookingBlockers } from "@/server/config";
 import { UserError } from "@/server/http";
+import { markNewsSeen } from "@/server/news";
 import { back, formStrings, statusLabel, termFromForm } from "@/server/panel";
 import { createTerm, panelTerms } from "@/server/terms";
 
@@ -16,6 +18,9 @@ let formError: string | undefined;
 let formValues: Record<string, string> | undefined;
 if (Astro.request.method === "POST") {
   const f = await Astro.request.formData();
+  if (f.get("action") === "news-seen") {
+    return back("/panel", markNewsSeen(String(f.get("until") ?? "")) ? { ok: "Oznaczone jako przeczytane." } : { err: "Odśwież stronę i spróbuj ponownie." });
+  }
   try {
     const status: TermStatus = f.get("status") === "draft" ? "draft" : "proposed";
     const id = createTerm(termFromForm(f), status);
@@ -36,6 +41,8 @@ const blockers = bookingBlockers();
   {blockers.length > 0 && (
     <p class="flash flash--err">Zapisy z płatnością są wyłączone, dopóki na serwerze brakuje: {blockers.join(", ")}. Propozycje terminów działają normalnie.</p>
   )}
+
+  {!past && <News />}
 
   <section class="box">
     <div class="actions">
