@@ -145,6 +145,11 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
     }, LEAVE);
   }
 
+  // a held Enter clicks again and again, which would mark, undo, mark…
+  form.addEventListener("keydown", (e) => {
+    if (e.repeat && e.key === "Enter") e.preventDefault();
+  });
+
   form.addEventListener("submit", async (e) => {
     const button = e.submitter as HTMLButtonElement | null;
     if (!button) return;
