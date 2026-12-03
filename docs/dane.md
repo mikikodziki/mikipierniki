@@ -75,7 +75,7 @@ Kształty i detale:
 - Każdy dekoruje 6–8 pierników i zabiera wszystkie do domu.
 - W cenie: gotowe pierniki, lukry (resztę lukru można zabrać do domu), rękawy cukiernicze,
   napoje, pudełko na pierniki.
-- Terminy Dominika dodaje sama w panelu (`/panel`). Najpierw jako „propozycję terminu”:
+- Terminy Dominika dodaje sama w panelu (`/panel/terminy`). Najpierw jako „propozycję terminu”:
   chętni zaznaczają, że im pasuje, a gdy zbierze się grupa, Dominika otwiera zapisy
   i jednym przyciskiem wysyła im link do rezerwacji.
 - Zgłoszenie na propozycję nie wymaga logowania, więc kolejne zgłoszenie z tym samym adresem
