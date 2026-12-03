@@ -9,7 +9,7 @@ import { getDb, nowIso, tx } from "./db";
 import { inquiryKindLabel } from "./inquiries";
 
 export interface NewsItem {
-  /** What markSeen takes, e.g. "booking:MP-1234" */
+  /** What the page sends to mark it, e.g. "booking:MP-1234" */
   key: string;
   at: string;
   who: string;
@@ -66,23 +66,23 @@ export function panelNews(): News {
 
 export const newsCount = (n: News) => NEWS_GROUPS.reduce((sum, g) => sum + n[g].length, 0);
 
-const MARK: Record<string, string> = {
+/** Where an entry's rows are, by the first part of its key */
+const ROWS: Record<string, string> = {
   // all the dates ticked together, since they are one entry
-  interest: "UPDATE interest SET seen_at = $now WHERE token = (SELECT token FROM interest WHERE id = $id) AND seen_at IS NULL",
-  booking: "UPDATE bookings SET seen_at = $now WHERE id = $id AND seen_at IS NULL",
-  inquiry: "UPDATE inquiries SET seen_at = $now WHERE id = $id AND seen_at IS NULL",
-  subscriber: "UPDATE subscribers SET seen_at = $now WHERE email = $id AND status = 'active' AND seen_at IS NULL",
+  interest: "interest SET seen_at = $to WHERE token = (SELECT token FROM interest WHERE id = $id)",
+  booking: "bookings SET seen_at = $to WHERE id = $id",
+  inquiry: "inquiries SET seen_at = $to WHERE id = $id",
+  subscriber: "subscribers SET seen_at = $to WHERE email = $id AND status = 'active'",
 };
 
-/** Marks the given entries (NewsItem.key) as read. One that is gone or already read is simply skipped. */
-export function markSeen(keys: string[]): void {
+/** Moves the given entries (NewsItem.key) from one seen_at to another. One that is gone or has a different seen_at is skipped. */
+function setSeen(keys: string[], from: string | null, to: string | null): void {
   const db = getDb();
-  const now = nowIso();
   tx(db, () => {
     for (const key of keys) {
       const at = key.indexOf(":");
-      const sql = Object.hasOwn(MARK, key.slice(0, at)) ? MARK[key.slice(0, at)] : undefined;
-      if (sql) db.prepare(sql).run({ now, id: key.slice(at + 1) });
+      const rows = Object.hasOwn(ROWS, key.slice(0, at)) ? ROWS[key.slice(0, at)] : undefined;
+      if (rows) db.prepare(`UPDATE ${rows} AND seen_at IS $from`).run({ from, to, id: key.slice(at + 1) });
     }
   });
 }
@@ -90,9 +90,16 @@ export function markSeen(keys: string[]): void {
 /**
  * The form on "Co nowego": `mark` is "all", a group or one entry's key. The page also sends every entry
  * it shows, under its group's name, so marking many never touches what came in after it was opened.
+ * Returns the moment the entries were marked at. "Cofnij" sends the same again with that moment in `undo`,
+ * so it only takes back what that click marked, not what was read earlier in another window.
  */
-export function markSeenFromForm(f: FormData): void {
+export function markSeenFromForm(f: FormData): string {
   const mark = String(f.get("mark") ?? "");
   const shown = (g: NewsGroup) => f.getAll(g).map(String);
-  markSeen(mark === "all" ? NEWS_GROUPS.flatMap(shown) : NEWS_GROUPS.includes(mark as NewsGroup) ? shown(mark as NewsGroup) : [mark]);
+  const keys = mark === "all" ? NEWS_GROUPS.flatMap(shown) : NEWS_GROUPS.includes(mark as NewsGroup) ? shown(mark as NewsGroup) : [mark];
+  const undo = f.get("undo");
+  const at = undo === null ? nowIso() : String(undo);
+  if (undo === null) setSeen(keys, null, at);
+  else setSeen(keys, at, null);
+  return at;
 }

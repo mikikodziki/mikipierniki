@@ -10,9 +10,9 @@ if (Astro.request.method === "POST") {
   const f = await Astro.request.formData().catch(() => new FormData());
   // e.g. the "Dodaj termin" form of a page opened before it moved to /panel/terminy
   if (!f.has("mark")) return back("/panel", { err: "Nic się nie zapisało. Wróć do poprzedniej strony, odśwież ją i spróbuj ponownie." });
-  markSeenFromForm(f);
-  // the script below asks for JSON and only needs to know that it worked
-  if (Astro.request.headers.get("accept")?.includes("application/json")) return new Response(null, { status: 204 });
+  const at = markSeenFromForm(f);
+  // the script below asks for JSON; it needs the moment for "Cofnij"
+  if (Astro.request.headers.get("accept")?.includes("application/json")) return Response.json({ at });
   return back("/panel", { ok: "Oznaczone jako przeczytane." });
 }
 
@@ -28,7 +28,7 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
   <form method="post" action="/panel" class="news" id="news">
     <div class="top" data-top hidden={newsCount(news) === 0}>
       <p class="note">Kliknij ptaszek przy przeczytanym wpisie, a po chwili stąd zniknie. Zapisy, zapytania i adresy zostają w swoich zakładkach.</p>
-      <button class="btn btn-primary btn-small" name="mark" value="all">Oznacz wszystko jako przeczytane</button>
+      <button class="btn btn-primary btn-small" name="mark" value="all"><span>Oznacz wszystko jako przeczytane</span><span class="back">Cofnij</span></button>
     </div>
     <p class="flash flash--err" role="alert" data-error hidden>Nie udało się zapisać. Sprawdź internet i spróbuj ponownie.</p>
     <p class="sr-only" role="status" data-status></p>
@@ -37,7 +37,7 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
         <section class="box tile" aria-labelledby={`news-${group}`}>
           <div class="head">
             <h2 id={`news-${group}`} tabindex="-1">{title} <span class="pill" data-count hidden={news[group].length === 0}>{news[group].length}</span></h2>
-            <button class="btn btn-ghost btn-small" name="mark" value={group} aria-label={`Oznacz wszystkie: ${title}`} hidden={news[group].length === 0}>Oznacz wszystkie</button>
+            <button class="btn btn-ghost btn-small" name="mark" value={group} aria-label={`Oznacz wszystkie: ${title}`} hidden={news[group].length === 0}><span>Oznacz wszystkie</span><span class="back">Cofnij</span></button>
           </div>
           <ul>
             {news[group].map((n) => (
@@ -52,6 +52,7 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
                   </div>
                   <button class="tick" name="mark" value={n.key} title="Oznacz jako przeczytane" aria-label={`Oznacz jako przeczytane: ${n.who}`}>
                     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <span class="back">Cofnij</span>
                   </button>
                 </div>
               </li>
@@ -66,12 +67,18 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
 
 <script>
   // Without this script the buttons send the form and the page comes back without the read entries.
-  // With it an entry stays for a moment, ticked, and then folds away.
-  const HOLD = 2500;
+  // With it an entry stays for a moment, ticked, and then folds away. Until then the clicked button says "Cofnij".
+  const HOLD = 4000;
   const LEAVE = 450; // a little over the transition in the styles below
+  const SETTLE = 500; // the second half of a double click must not undo the first
   const form = document.querySelector<HTMLFormElement>("#news")!;
   const part = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = form) => root.querySelector<T>(sel)!;
   const unread = (root: ParentNode = form) => root.querySelectorAll("li:not(.read)").length;
+
+  /** Entries ticked or being saved: another click leaves them alone */
+  const taken = new Set<HTMLLIElement>();
+  /** Clicked buttons, with what a click does until their entries are gone (null: nothing) */
+  const used = new Map<HTMLButtonElement, (() => void) | null>();
 
   /** The numbers drop at once, the buttons and "Nic nowego" change when the last entry has folded away. */
   function refresh() {
@@ -93,7 +100,36 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
     part("[data-top]").hidden = !form.querySelector("li");
   }
 
-  function leave(rows: HTMLLIElement[]) {
+  /** Turns a button into "Cofnij" or back: its text (see the styles) and its name, e.g. "Cofnij: Nowe zapisy". */
+  function sayUndo(button: HTMLButtonElement, on: boolean) {
+    button.classList.toggle("undo", on);
+    const own = button.closest("li") ? "Oznacz jako przeczytane" : "Oznacz wszystkie";
+    for (const name of ["aria-label", "title"]) {
+      const text = button.getAttribute(name);
+      if (text) button.setAttribute(name, on ? text.replace(own, "Cofnij") : text.replace("Cofnij", own));
+    }
+  }
+
+  /** Sends the entries and resolves to the moment they were marked at, or undefined if that failed. */
+  async function send(button: HTMLButtonElement, rows: HTMLLIElement[], undo?: string) {
+    const body = new FormData();
+    for (const li of rows) {
+      const key = part<HTMLInputElement>("input", li);
+      body.append(key.name, key.value);
+    }
+    body.append(button.name, button.value);
+    if (undo) body.append("undo", undo);
+    let at: string | undefined;
+    try {
+      const res = await fetch(form.action, { method: "POST", body, headers: { accept: "application/json" } });
+      if (res.ok) at = ((await res.json()) as { at: string }).at;
+    } catch { /* offline, or not our answer: the message below */ }
+    part("[data-error]").hidden = !!at;
+    return at;
+  }
+
+  function leave(button: HTMLButtonElement, rows: HTMLLIElement[]) {
+    used.set(button, null);
     for (const li of rows) li.classList.add("gone");
     // a timer, not transitionend: with reduced motion there is no transition
     setTimeout(() => {
@@ -102,6 +138,8 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
       const tile = focused?.closest("section") ?? part("section");
       const wasHere = rows.some((li) => li.contains(focused));
       for (const li of rows) li.remove();
+      used.delete(button);
+      sayUndo(button, false);
       refresh();
       if (wasHere || focused?.closest("[hidden]")) (tile.querySelector<HTMLElement>("li:not(.read) .tick") ?? part("h2", tile)).focus({ preventScroll: true });
     }, LEAVE);
@@ -111,20 +149,43 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
     const button = e.submitter as HTMLButtonElement | null;
     if (!button) return;
     e.preventDefault();
+    if (used.has(button)) return used.get(button)?.();
     const scope = button.closest("li, section") ?? form;
-    const rows = [...form.querySelectorAll("li")].filter((li) => scope.contains(li) && !li.classList.contains("read"));
+    const rows = [...form.querySelectorAll("li")].filter((li) => scope.contains(li) && !taken.has(li));
     if (rows.length === 0) return;
-    const body = new FormData(form);
-    body.append(button.name, button.value);
-    const saved = await fetch(form.action, { method: "POST", body, headers: { accept: "application/json" } }).then((r) => r.status === 204, () => false);
-    part("[data-error]").hidden = saved;
-    if (!saved) return;
-    // a second click while the first was on its way: these rows are already leaving
-    const fresh = rows.filter((li) => !li.classList.contains("read"));
-    for (const li of fresh) li.classList.add("read");
+
+    const release = () => {
+      for (const li of rows) taken.delete(li);
+      used.delete(button);
+    };
+    for (const li of rows) taken.add(li);
+    used.set(button, null);
+    const at = await send(button, rows);
+    if (!at) return release();
+
+    for (const li of rows) li.classList.add("read");
+    sayUndo(button, true);
     refresh();
-    part("[data-status]").textContent = unread() ? `Oznaczone jako przeczytane. Zostało: ${unread()}.` : "Wszystko przeczytane.";
-    setTimeout(() => leave(fresh), HOLD);
+    part("[data-status]").textContent = `${unread() ? `Oznaczone jako przeczytane. Zostało: ${unread()}.` : "Wszystko przeczytane."} Przez chwilę możesz to cofnąć.`;
+
+    let timer = setTimeout(leave, HOLD, button, rows);
+    const since = performance.now();
+    const undo = async () => {
+      if (performance.now() - since < SETTLE) return;
+      clearTimeout(timer);
+      used.set(button, null);
+      if (await send(button, rows, at)) {
+        release();
+        for (const li of rows) li.classList.remove("read");
+        sayUndo(button, false);
+        refresh();
+        part("[data-status]").textContent = `Cofnięte. Do przeczytania: ${unread()}.`;
+      } else {
+        used.set(button, undo);
+        timer = setTimeout(leave, HOLD, button, rows);
+      }
+    };
+    used.set(button, undo);
   });
 </script>
 
@@ -146,9 +207,17 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
   .in { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; min-height: 0; padding-block: 12px; border-top: 1px solid var(--line); transition: padding .4s ease; }
   .txt { min-width: 0; overflow-wrap: anywhere; transition: opacity .2s ease; }
   .msg { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; font-size: .92rem; }
-  .tick { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 2px solid var(--line); border-radius: 50%; background: none; color: var(--ink-soft); cursor: pointer; transition: background-color .18s ease, color .18s ease, border-color .18s ease; }
+  /* "Cofnij" shares the place of the button's own text, so the button keeps its size */
+  .btn { display: inline-grid; place-items: center; }
+  .btn span { grid-area: 1 / 1; }
+  .back, .undo span:not(.back) { visibility: hidden; }
+  .undo .back { visibility: visible; }
+  .tick { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 2px solid var(--line); border-radius: 50%; background: none; color: var(--ink-soft); cursor: pointer; transition: background-color .18s ease, color .18s ease, border-color .18s ease; }
   .tick:hover { border-color: var(--dark); color: var(--dark); }
-  .read .tick { background: var(--dark); border-color: var(--dark); color: var(--on-dark); cursor: default; }
+  .read .tick { background: var(--dark); border-color: var(--dark); color: var(--on-dark); }
+  .read .tick:not(.undo) { cursor: default; }
+  /* under the ticked circle, in the room the row has anyway */
+  .tick .back { position: absolute; top: 100%; padding: 1px 4px 0; color: var(--ink); font: 600 .78rem/1.2 var(--body); }
   .read .txt { opacity: .5; }
   .gone { grid-template-rows: 0fr; opacity: 0; }
   .gone .in { overflow: hidden; padding-block: 0; border-top-color: transparent; }
