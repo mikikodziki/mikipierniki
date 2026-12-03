@@ -9,7 +9,7 @@ import { getDb, nowIso, tx } from "./db";
 import { inquiryKindLabel } from "./inquiries";
 
 export interface NewsItem {
-  /** What the page sends to mark it, e.g. "booking:MP-1234" */
+  /** What the page sends to mark it, e.g. "booking:MP-1234"; "interest:4,5" for two dates ticked together */
   key: string;
   at: string;
   who: string;
@@ -45,8 +45,10 @@ export function panelNews(): News {
   for (const r of rows) {
     const link = { href: `/panel/termin/${r.term_id}`, label: `${r.title}, ${glue(termDate(r.starts_at))}` };
     const entry = signups.get(r.same);
-    if (entry) entry.links.push(link);
-    else signups.set(r.same, {
+    if (entry) {
+      entry.links.push(link);
+      entry.key += `,${r.id}`;
+    } else signups.set(r.same, {
       key: `${r.kind}:${r.id}`, at: r.at, who: `${r.name}, ${glue(`${r.people} os.`)}`,
       what: !r.status ? "pasuje" : r.status === "waitlist" ? "lista rezerwowa" : "rezerwacja", links: [link],
     });
@@ -68,8 +70,8 @@ export const newsCount = (n: News) => NEWS_GROUPS.reduce((sum, g) => sum + n[g].
 
 /** Where an entry's rows are, by the first part of its key */
 const ROWS: Record<string, string> = {
-  // all the dates ticked together, since they are one entry
-  interest: "interest SET seen_at = $to WHERE token = (SELECT token FROM interest WHERE id = $id)",
+  // every date in the entry by its own id, so it can be marked even if one of them is gone by then
+  interest: "interest SET seen_at = $to WHERE instr(',' || $id || ',', ',' || id || ',') > 0",
   booking: "bookings SET seen_at = $to WHERE id = $id",
   inquiry: "inquiries SET seen_at = $to WHERE id = $id",
   subscriber: "subscribers SET seen_at = $to WHERE email = $id AND status = 'active'",
