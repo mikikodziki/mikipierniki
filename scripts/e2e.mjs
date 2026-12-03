@@ -1030,10 +1030,11 @@ try {
     /** Entries per tile and the number next to the tab, e.g. "2/1/0=3" */
     const sum = (h) => `${GROUPS.map((g) => keys(h, g).length).join("/")}=${/<a href="\/panel"[^>]*>Co nowego<span class="fresh"[^>]*><span[^>]*>(\d+)/.exec(h)?.[1] ?? "0"}`;
     /** What the browser sends for a button on page `h`: every entry shown, plus the button */
-    const mark = (h, button, headers = {}) => fetch(BASE + "/panel", {
+    const mark = (h, button, headers = {}, undo) => fetch(BASE + "/panel", {
       method: "POST", redirect: "manual", headers: { authorization: auth, origin: BASE, "content-type": "application/x-www-form-urlencoded", ...headers },
-      body: new URLSearchParams([...GROUPS.flatMap((g) => keys(h, g).map((k) => [g, k])), ["mark", button]]),
+      body: new URLSearchParams([...GROUPS.flatMap((g) => keys(h, g).map((k) => [g, k])), ["mark", button], ...(undo === undefined ? [] : [["undo", undo]])]),
     });
+    const JSON_PLEASE = { accept: "application/json" };
     const subscribe = async (email) => {
       await api("/api/newsletter", { email });
       const { token } = db().prepare("SELECT token FROM subscribers WHERE email = ?").get(email);
@@ -1074,10 +1075,25 @@ try {
     check("news: the new rows are marked on their own pages", (await allPills()) === "1/1/1/1/2", await allPills());
     check("news: opening the pages doesn't mark anything as read", sum(await page()) === "2/2/1=5");
 
-    r = await mark(h, keyOf(h, "Nina Nowa"), { accept: "application/json" });
+    const nina = keyOf(h, "Nina Nowa");
+    r = await mark(h, nina, JSON_PLEASE);
     h = await page();
-    check("news: one entry marked (the page's script gets a 204), with all its dates; the rest stays", r.status === 204 && sum(h) === "1/2/1=4" && !h.includes("Nina Nowa") && h.includes("Roman Rezerwa")
+    check("news: one entry marked, with all its dates; the rest stays", r.status === 200 && sum(h) === "1/2/1=4" && !h.includes("Nina Nowa") && h.includes("Roman Rezerwa")
       && (await allPills()) === "0/0/1/1/2", `${r.status} ${sum(h)} ${await allPills()}`);
+    // "Cofnij" takes back its own click, not what was read earlier
+    const { at } = await r.json();
+    r = await mark(early, "all", JSON_PLEASE);
+    const all = (await r.json()).at;
+    await mark(early, "all", JSON_PLEASE, all);
+    h = await page();
+    check("news: marking everything taken back → unread again, except the entry read before it", sum(h) === "1/2/1=4" && !h.includes("Nina Nowa") && all !== at, sum(h));
+    for (const odd of ["", "2020-01-01T00:00:00.000Z", all]) await mark("", nina, JSON_PLEASE, odd);
+    check("news: an undo with another moment changes nothing", sum(await page()) === "1/2/1=4", sum(await page()));
+    r = await mark("", nina, JSON_PLEASE, at);
+    h = await page();
+    check("news: one entry taken back, with all its dates", r.status === 200 && sum(h) === "2/2/1=5" && (await allPills()) === "1/1/1/1/2", `${sum(h)} ${await allPills()}`);
+    await mark(h, nina);
+
     await api("/api/zapytanie", { kind: "kontakt", name: "Późna Nowa", email: "pozna@example.com", message: "Przyszło po otwarciu strony." });
     await mark(h, "inquiries");
     h = await page();
@@ -1087,8 +1103,8 @@ try {
     check("news: everything marked from a page opened earlier: only what it showed", sum(h) === "0/1/1=2" && h.includes("nowy-adres@example.com"), sum(h));
 
     for (const odd of ["", "inquiry:", "nic:1", "constructor:1", "booking:nie-ma", "inquiry:999999"]) {
-      r = await mark("", odd, { accept: "application/json" });
-      check(`news: marking "${odd}" changes nothing`, r.status === 204 && sum(await page()) === "0/1/1=2", `${r.status} ${sum(await page())}`);
+      r = await mark("", odd, JSON_PLEASE);
+      check(`news: marking "${odd}" changes nothing`, r.status === 200 && sum(await page()) === "0/1/1=2", `${r.status} ${sum(await page())}`);
     }
     r = await panel("/panel", { type: "dorosli", title: "Ze starej strony", date: day(53), start: "11:00", end: "15:00" });
     check("news: a term form from a page opened before the move says it wasn't saved", r.status === 303 && r.headers.get("location").startsWith("/panel?err="), r.headers.get("location"));

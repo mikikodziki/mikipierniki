@@ -36,8 +36,8 @@ i uczestnik dostaje potwierdzenie, a dzień przed warsztatami przypomnienie.
 
 **Co nowego w panelu:** pierwsza zakładka (`/panel`) pokazuje na osobnych kafelkach nowe zapisy, zapytania
 i potwierdzone adresy na liście powiadomień; liczba nieprzeczytanych jest przy zakładce. Przeczytane można
-oznaczyć jeden wpis, cały kafelek albo wszystko. Samo otwarcie strony nic nie oznacza, bo hasło do panelu
-jest wspólne. Kod: `src/server/news.ts` (kolumna `seen_at`) i `src/pages/panel/index.astro`.
+oznaczyć jeden wpis, cały kafelek albo wszystko; zanim znikną, przez 4 sekundy można to cofnąć. Samo
+otwarcie strony nic nie oznacza, bo hasło do panelu jest wspólne. Kod: `src/server/news.ts` (kolumna `seen_at`) i `src/pages/panel/index.astro`.
 
 Wymaga Node ≥ 22.12. Podgląd sezonu: `?sezon=swieta`, `?sezon=wielkanoc`, `?sezon=rok`.
 
