@@ -1125,6 +1125,17 @@ try {
     check("news: withdrawn, hidden and unsubscribed entries drop out", sum(await page()) === "0/0/0=0", sum(await page()));
     await panel("/panel/zapytania", { action: "show", id: hiddenId });
     check("news: an inquiry brought back from the hidden ones isn't new again", sum(await page()) === "0/0/0=0", sum(await page()));
+    await api("/api/rezerwacja", { termId: nO, people: 1, name: "Anulowana Nowa", email: "anul-nowa@example.com", phone: "500 600 700", payment: "przelew", acceptedTerms: true });
+    const before = sum(await page());
+    await panel(`/panel/termin/${nO}`, { action: "cancel-booking", booking: String(db().prepare("SELECT id FROM bookings WHERE email = 'anul-nowa@example.com'").get().id) });
+    check("news: a cancelled booking drops out", before === "1/0/0=1" && sum(await page()) === "0/0/0=0", `${before} ${sum(await page())}`);
+    // one of the dates goes while the page is open: the entry can still be marked
+    await api("/api/zainteresowanie", { termIds: [nA, nB], people: 1, name: "Dwie Daty", email: "dwie-daty@example.com", consent: true });
+    h = await page();
+    await panel(`/panel/termin/${nA}`, { action: "interest-delete", interest: String(db().prepare("SELECT id FROM interest WHERE email = 'dwie-daty@example.com' AND term_id = ?").get(nA).id), confirm: "on" });
+    const left = sum(await page());
+    await mark(h, "all");
+    check("news: an entry is marked although its first date is gone since the page was opened", left === "1/0/0=1" && sum(await page()) === "0/0/0=0", `${left} ${sum(await page())}`);
     // read once, unsubscribed, then on the list again
     await panel("/panel/newsletter", { action: "remove", email: "nowy-adres@example.com" });
     await (await subscribe("nowy-adres@example.com"))();
@@ -1314,6 +1325,8 @@ try {
     check("clean-up deletes consent rows 3 years after the consent ended", left("SELECT email_hash FROM consent_log WHERE consent_version = '2026-11-21'") === "active,ended-2y,ended-3y-in", left("SELECT email_hash FROM consent_log"));
     const backfilled = d2.prepare("SELECT * FROM consent_log WHERE consent_version = 'przed-2026-11-21'").all();
     check("subscribers confirmed before consent_log get a row on upgrade", backfilled.length === 1 && backfilled[0].email_hash === sha("stara@example.com") && !!backfilled[0].confirmed_at, JSON.stringify(backfilled));
+    check("what was there before the upgrade counts as read in \"Co nowego\"", left("SELECT id FROM bookings WHERE seen_at IS NULL") === "" && left("SELECT email FROM subscribers WHERE status = 'active' AND seen_at IS NULL") === ""
+      && left("SELECT email FROM subscribers WHERE seen_at IS NOT NULL").includes("stara@example.com"));
     const frozen = d2.prepare("SELECT * FROM term_stats WHERE term_id = 'old'").get();
     check("clean-up keeps the term's totals from before it deleted the sign-ups", frozen && frozen.frozen === 1 && frozen.booked_people === 2 && frozen.paid_people === 1 && frozen.revenue === 450 && frozen.waitlist_people === 1 && frozen.cancelled_people === 1, JSON.stringify(frozen));
     const recent = d2.prepare("SELECT frozen FROM term_stats WHERE term_id = 'recent'").get();
