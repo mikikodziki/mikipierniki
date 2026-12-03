@@ -25,7 +25,7 @@ export const inquiryKindLabel: Record<InquiryKind, string> = { zamowienie: "Zam√
 
 export interface InquiryRow {
   id: number; kind: InquiryKind; name: string; email: string; phone: string | null; message: string; details: string; created_at: string;
-  hidden_at: string | null;
+  hidden_at: string | null; seen_at: string | null;
 }
 
 export const INQUIRY_FILTERS = ["aktywne", "ukryte", "wszystkie"] as const;
@@ -49,7 +49,8 @@ export function inquiryCounts(): Record<InquiryFilter, number> {
 /** Hides an inquiry from the default list, or brings it back. False when there is no such inquiry. */
 export function setInquiryHidden(id: number, hidden: boolean): boolean {
   const db = getDb();
-  // hiding twice (a stale tab, a double click) keeps the first time
-  if (hidden) return db.prepare("UPDATE inquiries SET hidden_at = COALESCE(hidden_at, ?) WHERE id = ?").run(nowIso(), id).changes > 0;
+  // hiding twice (a stale tab, a double click) keeps the first time; a hidden inquiry is dealt with, so
+  // it isn't news any more, even when it comes back to the list
+  if (hidden) return db.prepare("UPDATE inquiries SET hidden_at = COALESCE(hidden_at, $now), seen_at = COALESCE(seen_at, $now) WHERE id = $id").run({ now: nowIso(), id }).changes > 0;
   return db.prepare("UPDATE inquiries SET hidden_at = NULL WHERE id = ?").run(id).changes > 0;
 }

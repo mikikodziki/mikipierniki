@@ -24,7 +24,7 @@ const NEWSLETTER_KINDS = ["newsletter", "newsletter-confirm"];
 
 interface SubscriberRow {
   email: string; token: string; status: "pending" | "active" | "unsubscribed";
-  created_at: string; confirmed_at: string | null; unsubscribed_at: string | null;
+  created_at: string; confirmed_at: string | null; unsubscribed_at: string | null; seen_at: string | null;
 }
 
 /** Always answers the same way, so the form can't be used to find out who is on the list. */
@@ -72,7 +72,7 @@ export function confirmSubscription(tok: string): "ok" | "unknown" {
     if (!row || row.status === "unsubscribed") return "unknown";
     if (row.status === "pending") {
       const now = nowIso();
-      db.prepare("UPDATE subscribers SET status = 'active', confirmed_at = ? WHERE token = ?").run(now, tok);
+      db.prepare("UPDATE subscribers SET status = 'active', confirmed_at = ?, seen_at = NULL WHERE token = ?").run(now, tok);
       db.prepare("INSERT INTO consent_log (email_hash, consent_version, subscribed_at, confirmed_at) VALUES (?, ?, ?, ?)")
         .run(emailHash(row.email), NEWSLETTER_CONSENT_VERSION, row.created_at, now);
     }

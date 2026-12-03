@@ -13,6 +13,7 @@
  * as it is now (KEPT): sent mail, newsletter consents and unsubscribes, inquiries, statistics. Markers
  * that a reminder went out or a person withdrew are carried over, so nobody gets the same mail twice
  * and nobody who withdrew comes back (a cancelled term keeps its withdrawn rows for this, see cancelTerm).
+ * So is what Dominika marked as read in "Co nowego".
  */
 import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, renameSync, rmSync } from "node:fs";
@@ -32,13 +33,13 @@ import { cleanup } from "./tick";
 const RESTORED = ["terms", "bookings", "interest", "term_stats"];
 const KEPT = ["outbox", "subscribers", "consent_log", "inquiries", "stats_views", "stats_hours", "stats_forms", "stats_meta", "app_state", "restore_links"];
 /**
- * Columns that record a mail sent or a withdrawal: taken from now when the copy has none. Each holds
+ * Columns that record a mail sent, a withdrawal or an entry marked as read: taken from now when the copy has none. Each holds
  * only while the columns it is about are the same: a booking moved to another date or address gets
  * its reminder again, a new payment deadline its own overdue notice (bookings.ts clears them then).
  */
 const CARRIED: Record<string, { key: string[]; cols: Record<string, string[]> }> = {
-  bookings: { key: ["id"], cols: { reminded_at: ["term_id", "email"], overdue_notified_at: ["payment_due_at"] } },
-  interest: { key: ["term_id", "email"], cols: { notified_at: [], withdrawn_at: [] } },
+  bookings: { key: ["id"], cols: { reminded_at: ["term_id", "email"], overdue_notified_at: ["payment_due_at"], seen_at: [] } },
+  interest: { key: ["term_id", "email"], cols: { notified_at: [], withdrawn_at: [], seen_at: [] } },
 };
 /**
  * A row deleted since the copy comes back without those markers, but its mail is still in the outbox

@@ -2,7 +2,6 @@
 import Panel from "@/layouts/Panel.astro";
 import { UserError } from "@/server/http";
 import { INQUIRY_FILTERS, inquiries, inquiryCounts, inquiryKindLabel, setInquiryHidden, type InquiryFilter } from "@/server/inquiries";
-import { newCheck } from "@/server/news";
 import { back } from "@/server/panel";
 
 export const prerender = false;
@@ -30,7 +29,6 @@ const rows = inquiries(filter, 200);
 const counts = inquiryCounts();
 const filterLabel: Record<InquiryFilter, string> = { aktywne: "Aktywne", ukryte: "Ukryte", wszystkie: "Wszystkie" };
 const empty: Record<InquiryFilter, string> = { aktywne: "Brak aktywnych zapytań.", ukryte: "Nic nie jest ukryte.", wszystkie: "Brak zapytań." };
-const isNew = newCheck();
 const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "Europe/Warsaw", dateStyle: "short", timeStyle: "short" });
 ---
 <Panel title="Zapytania z formularzy">
@@ -50,8 +48,8 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
             {rows.map((r) => {
               const details = Object.entries(JSON.parse(r.details || "{}") as Record<string, string>);
               return (
-                <tr class={r.hidden_at ? "muted" : undefined}>
-                  <td>{dt(r.created_at)}{!r.hidden_at && isNew(r.created_at) && <><br /><span class="pill pill--new">nowe</span></>}{r.hidden_at && filter === "wszystkie" && <><br /><span class="note">ukryte</span></>}</td>
+                <tr id={`z${r.id}`} class={r.hidden_at ? "muted" : undefined}>
+                  <td>{dt(r.created_at)}{!r.hidden_at && !r.seen_at && <><br /><span class="pill pill--new">nowe</span></>}{r.hidden_at && filter === "wszystkie" && <><br /><span class="note">ukryte</span></>}</td>
                   <td>{inquiryKindLabel[r.kind] ?? r.kind}</td>
                   <td>{r.name}<br /><a href={`mailto:${r.email}`}>{r.email}</a>{r.phone && <><br />{r.phone}</>}</td>
                   <td>

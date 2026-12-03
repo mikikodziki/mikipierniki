@@ -1,10 +1,9 @@
 ---
 /** Layout for Dominika's admin panel (/panel). Not indexed, no site header or footer. */
 import "@/styles/global.css";
-import { plural } from "@/lib/format";
 import { backupState, lowerFirst } from "@/server/backups";
 import { outboxStats } from "@/server/mail";
-import { panelNews } from "@/server/news";
+import { newsCount, panelNews } from "@/server/news";
 
 interface Props {
   title: string;
@@ -15,11 +14,11 @@ const err = Astro.url.searchParams.get("err");
 const mail = outboxStats();
 const backup = backupState(1).problem;
 const here = Astro.url.pathname;
-const news = panelNews();
 const nav: { href: string; label: string; fresh?: number }[] = [
-  { href: "/panel", label: "Terminy", fresh: news.signups.length },
-  { href: "/panel/newsletter", label: "Powiadomienia", fresh: news.subscribers.length },
-  { href: "/panel/zapytania", label: "Zapytania", fresh: news.inquiries.length },
+  { href: "/panel", label: "Co nowego", fresh: newsCount(panelNews()) },
+  { href: "/panel/terminy", label: "Terminy" },
+  { href: "/panel/newsletter", label: "Powiadomienia" },
+  { href: "/panel/zapytania", label: "Zapytania" },
   { href: "/panel/statystyki", label: "Statystyki" },
   { href: "/panel/kopie", label: "Kopie" },
 ];
@@ -38,7 +37,7 @@ const nav: { href: string; label: string; fresh?: number }[] = [
       <div class="wrap bar-in">
         <a class="brand" href="/panel">Panel Miki Pierniki</a>
         <nav aria-label="Panel">
-          {nav.map((n) => <a href={n.href} aria-current={here === n.href ? "page" : undefined}>{n.label}{!!n.fresh && <span class="fresh">{n.fresh}<span class="sr-only"> {plural(n.fresh, "nowe", "nowe", "nowych")}</span></span>}</a>)}
+          {nav.map((n) => <a href={n.href} aria-current={here === n.href ? "page" : undefined}>{n.label}{!!n.fresh && <span class="fresh" data-news-count><span>{n.fresh}</span><span class="sr-only"> do przeczytania</span></span>}</a>)}
           <a href="/" target="_blank">Strona ↗</a>
         </nav>
       </div>

@@ -8,7 +8,6 @@ import { bookingBlockers } from "@/server/config";
 import { UserError } from "@/server/http";
 import { deleteInterestRow, editInterest, interestEditFromForm, interestForTerm, notifyInterested, withdrawInterestRow } from "@/server/interest";
 import { flushOutbox } from "@/server/mail";
-import { newCheck } from "@/server/news";
 import { back, bookingAddFromForm, bookingEditFromForm, cancelTerm, changeStatus, formStrings, statusLabel, termFromForm } from "@/server/panel";
 import { deleteTerm, getTerm, publicTerms, updateTerm } from "@/server/terms";
 
@@ -73,7 +72,7 @@ if (Astro.request.method === "POST") {
       }
       case "delete":
         if (!deleteTerm(id)) throw new UserError("Ten termin ma już zgłoszenia, więc można go tylko odwołać.");
-        return back("/panel", { ok: "Termin usunięty." });
+        return back("/panel/terminy", { ok: "Termin usunięty." });
       case "paid":
         markPaid(booking, id);
         ok = `Rezerwacja ${booking} potwierdzona, wysyłam potwierdzenie z adresem.`;
@@ -124,7 +123,7 @@ if (Astro.request.method === "POST") {
 }
 
 const term = getTerm(id);
-if (!term) return back("/panel", { err: "Nie ma takiego terminu." });
+if (!term) return back("/panel/terminy", { err: "Nie ma takiego terminu." });
 const interest = interestForTerm(id);
 const activeInterest = interest.filter((r) => !r.withdrawn_at);
 const interestPeople = activeInterest.reduce((n, r) => n + r.people, 0);
@@ -133,7 +132,6 @@ const bookings = bookingsForTerm(id);
 const taken = bookings.filter((b) => b.status === "awaiting_payment" || b.status === "confirmed").reduce((n, b) => n + b.people, 0);
 const blockers = bookingBlockers();
 const now = Date.now();
-const isNew = newCheck();
 const dt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pl-PL", { timeZone: "Europe/Warsaw", dateStyle: "short", timeStyle: "short" }) : "");
 const bookingLabel: Record<string, string> = { awaiting_payment: "Czeka na wpłatę", confirmed: "Opłacona", waitlist: "Lista rezerwowa", cancelled: "Anulowana" };
 // a booking moves only to an open term that hasn't started; the panel ignores the 48-hour online window
@@ -189,7 +187,7 @@ const PHONE = "[0-9 +\\(\\)\\-]{9,20}";
           <tbody>
             {interest.map((r) => (<>
               <tr class:list={{ muted: !!r.withdrawn_at }}>
-                <td>{r.name}{!r.withdrawn_at && isNew(r.created_at) && <><br /><span class="pill pill--new">nowe</span></>}{r.withdrawn_at && <><br /><span class="pill pill--warn">wycofane</span></>}</td>
+                <td>{r.name}{!r.withdrawn_at && !r.seen_at && <><br /><span class="pill pill--new">nowe</span></>}{r.withdrawn_at && <><br /><span class="pill pill--warn">wycofane</span></>}</td>
                 <td><a href={`mailto:${r.email}`}>{r.email}</a>{r.phone && <><br />{r.phone}</>}</td>
                 <td data-label="Osób">{r.people}</td>
                 <td data-label="Uwagi">{r.notes ?? ""}</td>
@@ -255,7 +253,7 @@ const PHONE = "[0-9 +\\(\\)\\-]{9,20}";
               return (<>
                 <tr class:list={{ muted: b.status === "cancelled" }}>
                   <td><span class="nw">{b.id}</span><br /><span class="note">{dt(b.created_at)}</span></td>
-                  <td>{b.name}{b.status !== "cancelled" && !b.by_panel && isNew(b.created_at) && <><br /><span class="pill pill--new">nowa</span></>}</td>
+                  <td>{b.name}{b.status !== "cancelled" && !b.seen_at && <><br /><span class="pill pill--new">nowa</span></>}</td>
                   <td><a href={`mailto:${b.email}`}>{b.email}</a><br />{b.phone}</td>
                   <td data-label="Osób">{b.people}{b.guardians ? <><br /><span class="note">+ {b.guardians} rodz.</span></> : null}</td>
                   <td>{b.payment === "voucher" ? `voucher ${b.voucher_code ?? ""}` : "przelew"}<br /><b>{pln(b.total)}</b></td>

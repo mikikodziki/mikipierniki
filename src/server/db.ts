@@ -193,11 +193,17 @@ const migrations: (string | ((conn: DatabaseSync) => void))[] = [
     used_at TEXT
   );
   `,
-  // "Co nowego" in the panel (src/server/news.ts): starts from this upgrade, so earlier entries aren't
-  // announced as new; bookings typed in the panel are marked, since they are no news to Dominika
+  // "Co nowego" in the panel (src/server/news.ts) lists rows without seen_at; it starts from this
+  // upgrade, so what is already there isn't announced as new
   `
-  ALTER TABLE bookings ADD COLUMN by_panel INTEGER NOT NULL DEFAULT 0;
-  INSERT INTO app_state (key, value) VALUES ('news_seen_until', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+  ALTER TABLE interest ADD COLUMN seen_at TEXT;
+  ALTER TABLE bookings ADD COLUMN seen_at TEXT;
+  ALTER TABLE inquiries ADD COLUMN seen_at TEXT;
+  ALTER TABLE subscribers ADD COLUMN seen_at TEXT;
+  UPDATE interest SET seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+  UPDATE bookings SET seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+  UPDATE inquiries SET seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+  UPDATE subscribers SET seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE status = 'active';
   `,
 ];
 

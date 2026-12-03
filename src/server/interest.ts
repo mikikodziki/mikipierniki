@@ -66,7 +66,7 @@ export function withdrawInterest(tok: string): number {
 
 export interface InterestRow {
   id: number; name: string; email: string; phone: string | null; people: number; notes: string | null;
-  created_at: string; notified_at: string | null; withdrawn_at: string | null;
+  created_at: string; notified_at: string | null; withdrawn_at: string | null; seen_at: string | null;
 }
 
 export function interestForTerm(termId: string): InterestRow[] {
