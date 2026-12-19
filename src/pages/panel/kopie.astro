@@ -38,7 +38,7 @@ const newest = state.copies[0];
       </p>
     )}
     <p class="note">
-      Co noc o 3:30 serwer kopiuje całą bazę: terminy, zapisy, chętnych, zapytania, powiadomienia i statystyki. Kopia zostaje
+      Co noc o 3:30 serwer kopiuje całą bazę: terminy, zapisy, chętnych, zapytania, klientów, powiadomienia i statystyki. Kopia zostaje
       na serwerze i trafia do Amazon S3, na Twoje konto AWS. Obie znikają po 30 dniach. Gdy kopia się nie uda, dostaniesz maila.
     </p>
     <p class="note">
@@ -47,7 +47,7 @@ const newest = state.copies[0];
     </p>
     <p class="note">
       {canRestore
-        ? "Przywrócić kopię może tylko administrator strony: „Przywróć…” wysyła mu jednorazowy link, a on sprawdza, co się zmieni, i potwierdza. Wysłane maile, lista powiadomień, zapytania i statystyki zostają takie jak teraz. Przed przywróceniem zapisuje się obecny stan, więc da się to cofnąć."
+        ? "Przywrócić kopię może tylko administrator strony: „Przywróć…” wysyła mu jednorazowy link, a on sprawdza, co się zmieni, i potwierdza. Wysłane maile, lista powiadomień, zapytania, klienci i statystyki zostają takie jak teraz. Przed przywróceniem zapisuje się obecny stan, więc da się to cofnąć."
         : "Przywracanie z panelu jest wyłączone (na serwerze nie ma adresu administratora). Kopię można przywrócić na serwerze."}
     </p>
   </section>

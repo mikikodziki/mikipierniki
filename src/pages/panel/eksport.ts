@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 import { bookingsForTerm } from "@/server/bookings";
+import { clientsCsvRows } from "@/server/crm";
 import { interestForTerm } from "@/server/interest";
 import { subscribers } from "@/server/newsletter";
 import { csv } from "@/server/panel";
@@ -7,7 +8,7 @@ import { getTerm } from "@/server/terms";
 
 export const prerender = false;
 
-/** CSV downloads: ?termin=<id> (bookings + interest) or ?co=newsletter. Behind the panel password (middleware). */
+/** CSV downloads: ?termin=<id> (bookings + interest), ?co=newsletter or ?co=klienci. Behind the panel password (middleware). */
 export const GET: APIRoute = ({ url }) => {
   const file = (name: string, body: string) =>
     new Response(body, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"` } });
@@ -17,6 +18,8 @@ export const GET: APIRoute = ({ url }) => {
     const rows = subscribers().filter((s) => s.status === "active").map((s) => [s.email, s.status, s.created_at, s.confirmed_at, s.unsubscribed_at]);
     return file("powiadomienia.csv", csv([["email", "status", "zapis", "potwierdzenie", "wypisanie"], ...rows]));
   }
+
+  if (url.searchParams.get("co") === "klienci") return file("klienci.csv", csv(clientsCsvRows()));
 
   const id = url.searchParams.get("termin") ?? "";
   const term = getTerm(id);

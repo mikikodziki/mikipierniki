@@ -74,7 +74,11 @@ function deleteExpired(db: ReturnType<typeof getDb>, now: number): void {
   // withdrawn interest stays with its term (see withdrawInterest); unsubscribed addresses go within a day
   db.prepare("DELETE FROM subscribers WHERE status = 'unsubscribed' AND unsubscribed_at < ?").run(ago(1));
   db.prepare("DELETE FROM subscribers WHERE status = 'pending' AND created_at < ?").run(ago(30));
+  // an inquiry added to a client only leaves its link there (client_entries.inquiry_id becomes NULL)
   db.prepare("DELETE FROM inquiries WHERE created_at < ?").run(ago(365));
+  // clients in the panel (crm.ts): 3 years after the last change to them or anything under them;
+  // their people, cases and history go with them
+  db.prepare("DELETE FROM clients WHERE touched_at < ?").run(yearsAgo(now, 3));
   // restore links work 30 minutes; a used or expired one has nothing left to do
   db.prepare("DELETE FROM restore_links WHERE expires_at < ?").run(ago(1));
   // sent mail holds names and addresses; keep it only long enough to answer "did you get my e-mail?"

@@ -205,6 +205,65 @@ const migrations: (string | ((conn: DatabaseSync) => void))[] = [
   UPDATE inquiries SET seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
   UPDATE subscribers SET seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE status = 'active';
   `,
+  `
+  -- "Klienci" in the panel (src/server/crm.ts): a company or a private person, typed in by Dominika.
+  -- touched_at moves with every change to the client or anything under it; the clean-up deletes a
+  -- client 3 years after it (privacy policy), and the rows below go with it (ON DELETE CASCADE)
+  CREATE TABLE clients (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('firma','osoba')),
+    name TEXT NOT NULL,
+    city TEXT,
+    website TEXT,
+    nip TEXT,
+    address TEXT,
+    source TEXT NOT NULL CHECK (source IN ('strona','polecenie','instagram','od-nich','ode-mnie','inne')),
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    touched_at TEXT NOT NULL
+  );
+  CREATE TABLE client_people (
+    id INTEGER PRIMARY KEY,
+    client_id INTEGER NOT NULL REFERENCES clients (id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    role TEXT,
+    email TEXT,
+    phone TEXT,
+    notes TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX client_people_client ON client_people (client_id);
+  -- one inquiry or order; days are Warsaw calendar days (YYYY-MM-DD), amounts whole złoty
+  CREATE TABLE cases (
+    id INTEGER PRIMARY KEY,
+    client_id INTEGER NOT NULL REFERENCES clients (id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('pierniki','warsztaty','vouchery','inne')),
+    status TEXT NOT NULL CHECK (status IN ('nowa','rozmowa','oferta','potwierdzona','zrealizowana','odpadla')),
+    amount INTEGER,
+    due_on TEXT,
+    deposit_on TEXT,
+    details TEXT,
+    next_step TEXT,
+    next_step_on TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX cases_client ON cases (client_id);
+  -- the history; an entry made from a form inquiry points to it until the inquiry's own clean-up (12 months)
+  CREATE TABLE client_entries (
+    id INTEGER PRIMARY KEY,
+    client_id INTEGER NOT NULL REFERENCES clients (id) ON DELETE CASCADE,
+    case_id INTEGER REFERENCES cases (id) ON DELETE SET NULL,
+    on_day TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('telefon','mail','spotkanie','notatka','zapytanie','status')),
+    text TEXT NOT NULL,
+    inquiry_id INTEGER UNIQUE REFERENCES inquiries (id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX client_entries_client ON client_entries (client_id);
+  CREATE INDEX client_entries_case ON client_entries (case_id);
+  `,
 ];
 
 /** The schema version this code expects (PRAGMA user_version after all migrations). */

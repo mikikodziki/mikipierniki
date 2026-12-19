@@ -10,7 +10,7 @@
  * current state is saved next to the nightly copies, so the restore itself can be undone.
  *
  * Only the sign-up data goes back to the copy (RESTORED). What already happened in the world stays
- * as it is now (KEPT): sent mail, newsletter consents and unsubscribes, inquiries, statistics. Markers
+ * as it is now (KEPT): sent mail, newsletter consents and unsubscribes, inquiries, clients, statistics. Markers
  * that a reminder went out or a person withdrew are carried over, so nobody gets the same mail twice
  * and nobody who withdrew comes back (a cancelled term keeps its withdrawn rows for this, see cancelTerm).
  * So is what Dominika marked as read in "Co nowego".
@@ -31,7 +31,12 @@ import { cleanup } from "./tick";
 
 /** Every table is in exactly one list; a table in neither stops the restore, so a new one can't default silently. */
 const RESTORED = ["terms", "bookings", "interest", "term_stats"];
-const KEPT = ["outbox", "subscribers", "consent_log", "inquiries", "stats_views", "stats_hours", "stats_forms", "stats_meta", "app_state", "restore_links"];
+/**
+ * The clients in the panel (crm.ts) are kept too: they are Dominika's own notes, unrelated to sign-ups, and
+ * restoring the sign-ups must not take back what she wrote since the copy.
+ */
+const KEPT = ["outbox", "subscribers", "consent_log", "inquiries", "stats_views", "stats_hours", "stats_forms", "stats_meta", "app_state", "restore_links",
+  "clients", "client_people", "cases", "client_entries"];
 /**
  * Columns that record a mail sent, a withdrawal or an entry marked as read: taken from now when the copy has none. Each holds
  * only while the columns it is about are the same: a booking moved to another date or address gets

@@ -39,6 +39,13 @@ i potwierdzone adresy na liście powiadomień; liczba nieprzeczytanych jest przy
 oznaczyć jeden wpis, cały kafelek albo wszystko; zanim znikną, przez 4 sekundy można to cofnąć. Samo
 otwarcie strony nic nie oznacza, bo hasło do panelu jest wspólne. Kod: `src/server/news.ts` (kolumna `seen_at`) i `src/pages/panel/index.astro`.
 
+**Klienci w panelu (`/panel/klienci`):** kartoteka Dominiki: firmy i osoby prywatne, ich osoby kontaktowe,
+sprawy (jedno zapytanie albo zamówienie: status, kwota, termin realizacji, zadatek, następny krok) i historia
+kontaktów. Następne kroki z datą są w „Do zrobienia”, a liczba zaległych i dzisiejszych przy zakładce. Zapytanie
+z formularza trafia tam przyciskiem „Do klientów” w Zapytaniach: w historii zostaje odnośnik, a samo zapytanie
+i tak znika po 12 miesiącach. Klient znika 3 lata po ostatniej zmianie (polityka prywatności, punkt 5); przy
+przywracaniu kopii kartoteka zostaje taka, jak jest. Kod: `src/server/crm.ts`, `src/pages/panel/klienci*`.
+
 Wymaga Node ≥ 22.12. Podgląd sezonu: `?sezon=swieta`, `?sezon=wielkanoc`, `?sezon=rok`.
 
 ## Struktura
