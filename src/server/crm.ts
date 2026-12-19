@@ -45,7 +45,7 @@ export const entryKindLabel: Record<EntryKind, string> = {
 /** What a client is, from its cases: something under way, done before, or neither */
 export const CLIENT_FILTERS = ["wszyscy", "w-toku", "klienci", "pozostali"] as const;
 export type ClientFilter = (typeof CLIENT_FILTERS)[number];
-export const clientFilterLabel: Record<ClientFilter, string> = { wszyscy: "Wszyscy", "w-toku": "W toku", klienci: "Zrealizowane", pozostali: "Pozostali" };
+export const clientFilterLabel: Record<ClientFilter, string> = { wszyscy: "Wszyscy", "w-toku": "W toku", klienci: "Po realizacji", pozostali: "Pozostali" };
 type ClientState = Exclude<ClientFilter, "wszyscy">;
 
 /* ---------- rows ---------- */
@@ -88,7 +88,8 @@ const clientSchema = z.object({
   kind: z.enum(CLIENT_KINDS, "Wybierz: firma czy osoba prywatna."),
   name: text(160, "Nazwa"),
   city: text(80, "Miasto"),
-  website: text(200, "Strona www").refine((v) => !v || (!/\s/.test(v) && (/^https?:\/\//i.test(v) || !/^[a-z][a-z0-9+.-]*:/i.test(v))), "Strona www: wpisz sam adres, np. firma.pl."),
+  // a scheme other than http(s) is refused ("javascript:"); "firma.pl:8080" is a port, not a scheme
+  website: text(200, "Strona www").refine((v) => !v || (!/\s/.test(v) && (/^https?:\/\//i.test(v) || !/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(v))), "Strona www: wpisz sam adres, np. firma.pl."),
   nip: text(20, "NIP").refine((v) => !v || /^[0-9A-Za-z \-]+$/.test(v), "NIP: same cyfry (dla firm zagranicznych także litery)."),
   address: text(300, "Adres"),
   source: z.enum(SOURCES, "Wybierz, skąd jest klient."),
@@ -143,8 +144,14 @@ export const caseFromForm = (f: FormData): CaseInput =>
 export const entryFromForm = (f: FormData): EntryInput => read(entrySchema, ["on_day", "kind", "case_id", "text"], f, "e_");
 /** The person block of the "new client" form is optional: all of it empty means no person */
 export const hasPerson = (f: FormData) => ["name", "role", "email", "phone", "notes"].some((k) => String(f.get(`p_${k}`) ?? "").trim());
-/** Likewise the first case */
-export const hasCase = (f: FormData) => !!String(f.get("c_title") ?? "").trim();
+/** Likewise the first case (kind and status always have a value, so they don't count) */
+export const hasCase = (f: FormData) => ["title", "amount", "due_on", "deposit_on", "details", "next_step", "next_step_on"].some((k) => String(f.get(`c_${k}`) ?? "").trim());
+/** A private client's contact block typed without a name gets the client's name, so it isn't typed twice */
+export function personForNew(f: FormData): PersonInput | null {
+  if (!hasPerson(f)) return null;
+  if (f.get("kind") === "osoba" && !String(f.get("p_name") ?? "").trim()) f.set("p_name", String(f.get("name") ?? ""));
+  return personFromForm(f);
+}
 
 /* ---------- reading ---------- */
 
@@ -276,15 +283,22 @@ export function updateClient(id: number, c: ClientInput): void {
   });
 }
 
-/** Deletes the client with its people, cases and history. Its inquiries stay in "Zapytania" (12 months). */
+/**
+ * Deletes the client with its people, cases and history, and the form inquiries added to it, so a request
+ * to erase someone's data is done in one step (mail in the mailbox and bookings are separate).
+ */
 export function deleteClient(id: number): boolean {
-  return getDb().prepare("DELETE FROM clients WHERE id = ?").run(id).changes > 0;
+  const db = getDb();
+  return tx(db, () => {
+    db.prepare("DELETE FROM inquiries WHERE id IN (SELECT inquiry_id FROM client_entries WHERE client_id = ? AND inquiry_id IS NOT NULL)").run(id);
+    return db.prepare("DELETE FROM clients WHERE id = ?").run(id).changes > 0;
+  });
 }
 
 /** Stops unless the row belongs to this client: the panel addresses rows through the client's page */
 function owned(table: "client_people" | "cases" | "client_entries", clientId: number, rowId: number, what: string): void {
   if (!Number.isInteger(rowId) || !getDb().prepare(`SELECT 1 FROM ${table} WHERE id = ? AND client_id = ?`).get(rowId, clientId)) {
-    throw new UserError(`Nie ma takiego wpisu: ${what} (mógł zostać usunięty w innym oknie).`);
+    throw new UserError(`Nie znalazłam tego (${what}). Może zostało usunięte w innym oknie: odśwież stronę.`);
   }
 }
 
@@ -415,7 +429,8 @@ const CASE_FROM_INQUIRY: Record<InquiryKind, CaseKind> = { zamowienie: "pierniki
 /** Mail providers whose domain says nothing about the company */
 const FREE_MAIL = new Set([
   "gmail.com", "googlemail.com", "wp.pl", "o2.pl", "onet.pl", "onet.eu", "op.pl", "interia.pl", "interia.eu", "poczta.fm", "vp.pl", "tlen.pl", "gazeta.pl",
-  "yahoo.com", "outlook.com", "hotmail.com", "live.com", "icloud.com", "me.com", "proton.me", "protonmail.com", "aol.com", "gmx.com", "gmx.de", "int.pl", "spoko.pl", "autograf.pl", "buziaczek.pl",
+  "poczta.onet.pl", "wp.eu", "go2.pl", "tlen.pl", "op.pl", "yahoo.com", "yahoo.pl", "outlook.com", "outlook.pl", "hotmail.com", "hotmail.pl", "live.com", "live.pl", "msn.com",
+  "icloud.com", "me.com", "mac.com", "proton.me", "protonmail.com", "pm.me", "aol.com", "gmx.com", "gmx.de", "gmx.net", "int.pl", "spoko.pl", "autograf.pl", "buziaczek.pl", "zoho.com", "mail.com",
 ]);
 const domainOf = (email: string) => email.split("@")[1]?.toLowerCase() ?? "";
 const companyDomain = (email: string) => { const d = domainOf(email); return d && !FREE_MAIL.has(d) ? d : ""; };
@@ -439,9 +454,19 @@ export function matchingClients(email: string): { id: number; name: string; why:
   return [...out.values()];
 }
 
-/** The form details of an inquiry, as lines ("liczba sztuk: 200") */
+/** The form details of an inquiry, as lines ("liczba sztuk: 200"), dates as on the rest of the page */
 const detailLines = (r: InquiryRow) =>
-  Object.entries(JSON.parse(r.details || "{}") as Record<string, string>).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join("\n");
+  Object.entries(JSON.parse(r.details || "{}") as Record<string, string>).map(([k, v]) => `${k.replace(/_/g, " ")}: ${isDay(v) ? dayLabel(v) : v}`).join("\n");
+
+/**
+ * The public form takes any phone text ("600 700 800 po 16"); a person keeps it only if it is a number the
+ * panel accepts, otherwise it goes into the person's note, so correcting that person later doesn't fail on it
+ */
+function inquiryPhone(r: InquiryRow): { phone: string | null; note: string | null } {
+  const raw = r.phone?.trim() ?? "";
+  if (!raw) return { phone: null, note: null };
+  return fields.phone.safeParse(raw).success ? { phone: raw, note: null } : { phone: null, note: `telefon z formularza: ${raw}`.slice(0, 1000) };
+}
 
 /** What the "new client" form starts with when it comes from an inquiry */
 export function inquiryPrefill(inquiryId: number): { inquiry: InquiryRow; values: Record<string, string> } | undefined {
@@ -455,7 +480,7 @@ export function inquiryPrefill(inquiryId: number): { inquiry: InquiryRow; values
     inquiry: r,
     values: {
       kind, name: kind === "osoba" ? r.name : "", website: domain, source: "strona",
-      p_name: r.name, p_email: r.email, p_phone: r.phone ?? "",
+      p_name: r.name, p_email: r.email, p_phone: inquiryPhone(r).phone ?? "", p_notes: inquiryPhone(r).note ?? "",
       c_title: caseTitle(r), c_kind: CASE_FROM_INQUIRY[r.kind] ?? "inne", c_status: "nowa", c_details: detailLines(r), c_due_on: due,
     },
   };
@@ -492,7 +517,10 @@ export function addInquiryToClient(clientId: number, inquiryId: number): void {
     if (!pre) throw new UserError("Nie ma już tego zapytania (zapytania znikają po 12 miesiącach).");
     const v = pre.values;
     const known = db.prepare("SELECT 1 FROM client_people WHERE client_id = ? AND email = ?").get(clientId, normalizeEmail(pre.inquiry.email));
-    if (!known) insertPerson(clientId, { name: pre.inquiry.name, role: null, email: normalizeEmail(pre.inquiry.email), phone: pre.inquiry.phone, notes: null });
+    if (!known) {
+      const { phone, note } = inquiryPhone(pre.inquiry);
+      insertPerson(clientId, { name: pre.inquiry.name, role: null, email: normalizeEmail(pre.inquiry.email), phone, notes: note });
+    }
     const caseId = insertCase(clientId, {
       title: v.c_title, kind: v.c_kind as CaseKind, status: "nowa", amount: null, due_on: v.c_due_on || null, deposit_on: null,
       details: v.c_details || null, next_step: null, next_step_on: null,

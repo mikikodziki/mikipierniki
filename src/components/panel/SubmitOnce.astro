@@ -1,0 +1,24 @@
+---
+/**
+ * A second click (or Enter) while a form is being sent would save it twice, e.g. two identical clients.
+ * After the first submit the form's buttons are disabled until the next page; a page brought back from the
+ * browser's history gets them back.
+ */
+---
+<script>
+  for (const form of document.querySelectorAll<HTMLFormElement>("form[method=post]")) {
+    form.addEventListener("submit", (e) => {
+      if (form.dataset.sent) { e.preventDefault(); return; }
+      form.dataset.sent = "1";
+      // only after the browser has read the pressed button's name and value into the request
+      setTimeout(() => form.querySelectorAll("button").forEach((b) => (b.disabled = true)));
+    });
+  }
+  addEventListener("pageshow", (e) => {
+    if (!e.persisted) return;
+    for (const form of document.querySelectorAll<HTMLFormElement>("form[data-sent]")) {
+      delete form.dataset.sent;
+      form.querySelectorAll("button").forEach((b) => (b.disabled = false));
+    }
+  });
+</script>

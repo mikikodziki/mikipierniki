@@ -1148,6 +1148,8 @@ try {
     const post = (p, form, headers = {}) => fetch(BASE + p, { method: "POST", redirect: "manual", headers: { authorization: auth, origin: BASE, "content-type": "application/x-www-form-urlencoded", ...headers }, body: new URLSearchParams(form) });
     const loc = (res) => res.headers.get("location") ?? "";
     const msg = (res, k) => new URL(loc(res), BASE).searchParams.get(k) ?? "";
+    /** A rejected form on a client's page: rendered again (422) with the message next to it */
+    const rejected = async (res, text) => { const h = plain(await res.text()); return res.status === 422 && new RegExp(`class="flash flash--err form-err"[^>]*>[^<]*${text}`).test(h) ? h : ""; };
     const q1 = (sql, ...a) => db().prepare(sql).get(...a);
     const all = (sql, ...a) => db().prepare(sql).all(...a);
     const warsawDay = (offset = 0) => new Date(Date.now() + offset * 86400000).toLocaleDateString("sv-SE", { timeZone: "Europe/Warsaw" });
@@ -1212,9 +1214,9 @@ try {
     r = await post(here, { action: "edit-person", person: String(bartek), p_name: "Bartek Poprawiony", p_role: "zakupy", p_email: "", p_phone: "", p_notes: "" });
     check("correct a person", q1("SELECT name, role FROM client_people WHERE id = ?", bartek)?.role === "zakupy");
     r = await post(here, { action: "delete-person", person: String(bartek) });
-    check("deleting a person needs the tick", msg(r, "err").includes("Zaznacz") && !!q1("SELECT 1 AS x FROM client_people WHERE id = ?", bartek));
+    check("deleting a person needs the tick", !!(await rejected(r, "Zaznacz")) && !!q1("SELECT 1 AS x FROM client_people WHERE id = ?", bartek));
     r = await post(`/panel/klienci/${privId}`, { action: "delete-person", person: String(bartek), confirm: "on" });
-    check("a person can't be deleted through another client's page", msg(r, "err").includes("Nie ma takiego wpisu") && !!q1("SELECT 1 AS x FROM client_people WHERE id = ?", bartek), loc(r));
+    check("a person can't be deleted through another client's page", !!(await rejected(r, "Nie znalazłam tego")) && !!q1("SELECT 1 AS x FROM client_people WHERE id = ?", bartek), String(r.status));
     r = await post(here, { action: "delete-person", person: String(bartek), confirm: "on" });
     check("delete a person", r.status === 303 && !q1("SELECT 1 AS x FROM client_people WHERE id = ?", bartek));
 
@@ -1225,7 +1227,7 @@ try {
     r = await post(here, { action: "status", case: String(caseId), status: "potwierdzona" });
     check("the same status again adds nothing", all("SELECT id FROM client_entries WHERE kind = 'status'").length === 1);
     r = await post(here, { action: "status", case: String(caseId), status: "zgubiona" });
-    check("an unknown status → message", msg(r, "err").includes("status"));
+    check("an unknown status → message", !!(await rejected(r, "Wybierz status")));
 
     r = await post(here, { action: "step-done", case: String(caseId), d_kind: "telefon", d_text: "Akcept jest, robię foremki.", d_next_step: "Wysłać zdjęcie próbki", d_next_step_on: warsawDay(3) });
     const done = q1("SELECT * FROM client_entries WHERE text = 'Akcept jest, robię foremki.'");
@@ -1241,9 +1243,25 @@ try {
     r = await post(here, { action: "edit-entry", entry: String(statusEntry.id), e_on_day: warsawDay(), e_kind: "notatka", e_case_id: String(caseId), e_text: "Status poprawiony ręcznie" });
     check("an entry the app wrote keeps its kind when corrected", q1("SELECT kind FROM client_entries WHERE id = ?", statusEntry.id).kind === "status");
     r = await post(`/panel/klienci/${privId}`, { action: "add-entry", e_on_day: warsawDay(), e_kind: "mail", e_case_id: String(caseId), e_text: "Cudza sprawa" });
-    check("an entry can't point to another client's case", msg(r, "err").includes("sprawa") && !q1("SELECT 1 AS x FROM client_entries WHERE text = 'Cudza sprawa'"), loc(r));
+    check("an entry can't point to another client's case", !!(await rejected(r, "sprawa")) && !q1("SELECT 1 AS x FROM client_entries WHERE text = 'Cudza sprawa'"), String(r.status));
     r = await post(here, { action: "add-entry", e_on_day: "2026-02-30", e_kind: "mail", e_case_id: "", e_text: "Zła data" });
-    check("an impossible day → message", msg(r, "err").includes("datę") && !q1("SELECT 1 AS x FROM client_entries WHERE text = 'Zła data'"));
+    h = await rejected(r, "datę");
+    check("an impossible day → the entry form again, with the typed text", !!h && h.includes(">Zła data</textarea>") && !q1("SELECT 1 AS x FROM client_entries WHERE text = 'Zła data'"));
+    r = await post(here, { action: "step-done", case: String(caseId), d_kind: "mail", d_text: "Długa notatka, której szkoda.", d_next_step: "", d_next_step_on: warsawDay(2) });
+    h = await rejected(r, "następnym krokiem");
+    check("a rejected Zrobione comes back open, with what was typed", !!h && new RegExp(`<details open[^>]*>\\s*<summary[^>]*>Zrobione…`).test(h) && h.includes(">Długa notatka, której szkoda.</textarea>")
+      && h.includes('<option value="mail" selected') && !q1("SELECT 1 AS x FROM client_entries WHERE text = 'Długa notatka, której szkoda.'"));
+    r = await post(here, { action: "status", case: String(caseId), status: "oferta" });
+    h = await rejected(await post(here + "?ok=Zapisano-wcześniej", { action: "add-entry", e_on_day: "x", e_kind: "mail", e_case_id: "", e_text: "y" }), "datę");
+    check("a stale success message in the address isn't shown with a rejected form", !!h && !h.includes("Zapisano-wcześniej"));
+    await post(here, { action: "status", case: String(caseId), status: "potwierdzona" });
+    // every change of a row goes through the client's own page
+    const foreign = [["edit-person", { person: q1("SELECT id FROM client_people WHERE client_id = ?", firmId).id, p_name: "Obca Zmiana" }], ["edit-case", { case: caseId, c_title: "Obca", c_kind: "inne", c_status: "nowa" }],
+      ["status", { case: caseId, status: "odpadla" }], ["step-done", { case: caseId, d_kind: "mail", d_text: "obce" }], ["delete-case", { case: caseId, confirm: "on" }],
+      ["edit-entry", { entry: done.id, e_on_day: warsawDay(), e_kind: "mail", e_case_id: "", e_text: "obce" }], ["delete-entry", { entry: done.id, confirm: "on" }]];
+    const foreignRes = await Promise.all(foreign.map(([action, form]) => post(`/panel/klienci/${privId}`, { action, ...Object.fromEntries(Object.entries(form).map(([k, v]) => [k, String(v)])) })));
+    check("no row of one client can be changed through another client's page", foreignRes.every((x) => x.status === 422) && !q1("SELECT 1 AS x FROM client_people WHERE name = 'Obca Zmiana'")
+      && q1("SELECT status FROM cases WHERE id = ?", caseId).status === "potwierdzona" && q1("SELECT text FROM client_entries WHERE id = ?", done.id)?.text === "Akcept jest, robię foremki.", foreignRes.map((x) => x.status).join(","));
     r = await post(here, { action: "delete-entry", entry: String(meeting.id), confirm: "on" });
     check("delete an entry", r.status === 303 && !q1("SELECT 1 AS x FROM client_entries WHERE id = ?", meeting.id));
 
@@ -1254,7 +1272,7 @@ try {
       && !!q1("SELECT 1 AS x FROM client_entries WHERE case_id = ? AND kind = 'status' AND text = 'Nowa → Odpadła'", case2));
     await post(here, { action: "status", case: String(caseId), status: "zrealizowana" });
     h = await page("/panel/klienci");
-    check("all cases closed: under Zrealizowane, nothing to do", h.includes("Zrealizowane (1)") && h.includes("W toku (0)") && !h.includes("Do zrobienia") && (await page("/panel/klienci?pokaz=klienci")).includes("Piernikowo Testowe"));
+    check("all cases closed: under Po realizacji, nothing to do", h.includes("Po realizacji (1)") && h.includes("W toku (0)") && !h.includes("Do zrobienia") && (await page("/panel/klienci?pokaz=klienci")).includes("Piernikowo Testowe"));
     const touchedBefore = q1("SELECT touched_at FROM clients WHERE id = ?", firmId).touched_at;
     await sleep(15);
     await post(here, { action: "delete-case", case: String(case2), confirm: "on" });
@@ -1314,17 +1332,35 @@ try {
     const crossSite = await post(here, { action: "delete-client", confirm: "on" }, { origin: "https://evil.example" });
     check("changes without the password → 401, from another site → 403", noPassword.status === 401 && crossSite.status === 403 && !!q1("SELECT 1 AS x FROM clients WHERE id = ?", firmId), `${noPassword.status} ${crossSite.status}`);
     r = await post(here, { action: "delete-client" });
-    check("deleting a client needs the tick", msg(r, "err").includes("Zaznacz") && !!q1("SELECT 1 AS x FROM clients WHERE id = ?", firmId));
+    check("deleting a client needs the tick", !!(await rejected(r, "Zaznacz")) && !!q1("SELECT 1 AS x FROM clients WHERE id = ?", firmId));
     r = await post(here, { action: "delete-client", confirm: "on" });
-    check("delete a client: people, cases and history go with it; its inquiry stays in Zapytania", r.status === 303 && loc(r).startsWith("/panel/klienci?ok=")
+    check("delete a client: people, cases, history and its form inquiries go with it; others' inquiries stay", r.status === 303 && loc(r).startsWith("/panel/klienci?ok=")
       && !q1("SELECT 1 AS x FROM client_people WHERE client_id = ?", firmId) && !q1("SELECT 1 AS x FROM cases WHERE client_id = ?", firmId)
-      && !q1("SELECT 1 AS x FROM client_entries WHERE client_id = ?", firmId) && !!q1("SELECT 1 AS x FROM inquiries WHERE id = ?", darekQ)
-      && (await page("/panel/zapytania?pokaz=ukryte")).includes(`nowy?zapytanie=${darekQ}"`), loc(r));
+      && !q1("SELECT 1 AS x FROM client_entries WHERE client_id = ?", firmId) && !q1("SELECT 1 AS x FROM inquiries WHERE id = ?", darekQ)
+      && !!q1("SELECT 1 AS x FROM inquiries WHERE id = ?", celinaQ) && !!q1("SELECT 1 AS x FROM inquiries WHERE message = 'Pytanie od znajomej.'"), loc(r));
+    r = await post("/panel/klienci/nowy", { kind: "firma", name: "Po Usuniętej", source: "inne", c_title: "" });
+    const afterId = Number(loc(r).split("/").pop().split("?")[0]);
+    r = await post(here, { action: "add-entry", e_on_day: warsawDay(), e_kind: "mail", e_case_id: "", e_text: "Ze starej karty" });
+    check("a deleted client's number is never given again, so a form left open on it can't write to a new client", afterId > firmId && loc(r).startsWith("/panel/klienci?err=")
+      && !q1("SELECT 1 AS x FROM client_entries WHERE text = 'Ze starej karty'"), `${afterId} ${loc(r)}`);
     r = await get(here, { authorization: auth });
     check("a deleted client's page → back to the list with a message", r.status === 303 && msg(r, "err").includes("Nie ma takiego klienta"));
     r = await post(here, { action: "add-entry", e_on_day: warsawDay(), e_kind: "mail", e_case_id: "", e_text: "x" });
     check("a form for a deleted client → the list with a message", loc(r).startsWith("/panel/klienci?err="), loc(r));
-    check("an odd client address → the list", loc(await get("/panel/klienci/abc", { authorization: auth })).startsWith("/panel/klienci?err="));
+    check("an odd client address → the list", ["abc", "1e0", "0x1", String(celinaId) + ".0"].length === 4
+      && (await Promise.all(["abc", "1e0", "0x1", `${celinaId}.0`].map(async (x) => loc(await get(`/panel/klienci/${x}`, { authorization: auth }))))).every((l) => l.startsWith("/panel/klienci?err=")));
+    // a private client typed the obvious way: the name once, the address in the contact block
+    r = await post("/panel/klienci/nowy", { kind: "osoba", name: "Anna Zielińska", source: "od-nich", p_name: "", p_email: "anna.z@example.com", c_title: "" });
+    const anna = Number(loc(r).split("/").pop().split("?")[0]);
+    check("a private client's contact without a name takes the client's", r.status === 303 && q1("SELECT name FROM client_people WHERE client_id = ?", anna)?.name === "Anna Zielińska", String(r.status));
+    r = await post("/panel/klienci/nowy", { kind: "firma", name: "Bez Tytułu", source: "inne", c_title: "", c_amount: "500", c_next_step: "zadzwonić" });
+    check("first-case fields without a title → asks for the title instead of dropping them", r.status === 422 && plain(await r.text()).includes("Wpisz, czego dotyczy sprawa") && !q1("SELECT 1 AS x FROM clients WHERE name = 'Bez Tytułu'"));
+    await api("/api/zapytanie", { kind: "zamowienie", name: "Ewa Telefon", email: "ewa@sklep-testowy.example", phone: "600700800 po 16", message: "Pierniki?", details: { data_odbioru: "2027-02-14" } });
+    await settle();
+    const ewaQ = q1("SELECT id FROM inquiries WHERE email = 'ewa@sklep-testowy.example'").id;
+    h = await page(`/panel/klienci/nowy?zapytanie=${ewaQ}`);
+    check("a phone the panel wouldn't accept goes into the person's note; form dates read as days", !h.includes('name="p_phone" pattern="[0-9 +\\(\\)\\-]{9,20}" value="600700800 po 16"')
+      && h.includes('value="telefon z formularza: 600700800 po 16"') && h.includes("data odbioru: 14.02.2027") && h.includes('value="2027-02-14"'));
   }
 
   // ---------- CSV + misc ----------

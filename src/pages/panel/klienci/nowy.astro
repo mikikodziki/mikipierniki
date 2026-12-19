@@ -5,8 +5,9 @@
  */
 import Panel from "@/layouts/Panel.astro";
 import CrmFields from "@/components/panel/CrmFields.astro";
+import SubmitOnce from "@/components/panel/SubmitOnce.astro";
 import { UserError } from "@/server/http";
-import { caseFromForm, clientFromForm, createClient, hasCase, hasPerson, inquiryClient, inquiryPrefill, matchingClients, personFromForm } from "@/server/crm";
+import { caseFromForm, clientFromForm, createClient, hasCase, inquiryClient, inquiryPrefill, matchingClients, personForNew } from "@/server/crm";
 import { inquiryKindLabel } from "@/server/inquiries";
 import { back, formStrings } from "@/server/panel";
 
@@ -23,8 +24,8 @@ if (Astro.request.method === "POST") {
   const fromForm = String(f.get("inquiry") ?? "");
   inquiryId = /^\d+$/.test(fromForm) ? Number(fromForm) : undefined;
   try {
-    const id = createClient(clientFromForm(f), hasPerson(f) ? personFromForm(f) : null, hasCase(f) ? caseFromForm(f) : null, inquiryId);
-    return back(`/panel/klienci/${id}`, { ok: inquiryId !== undefined ? "Klient dodany. Zapytanie jest w jego historii i zniknęło z aktywnych zapytań." : "Klient dodany." });
+    const id = createClient(clientFromForm(f), personForNew(f), hasCase(f) ? caseFromForm(f) : null, inquiryId);
+    return back(`/panel/klienci/${id}`, { ok: inquiryId !== undefined ? "Klient dodany. Zapytanie jest w jego historii, a w Zapytaniach jest teraz w „Ukrytych”." : "Klient dodany." });
   } catch (e) {
     if (!(e instanceof UserError)) throw e;
     formError = e.message;
@@ -49,7 +50,7 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
       <p><b>{pre.inquiry.name}</b> · <a href={`mailto:${pre.inquiry.email}`}>{pre.inquiry.email}</a>{pre.inquiry.phone && <> · {pre.inquiry.phone}</>}</p>
       <p class="note">{inquiryKindLabel[pre.inquiry.kind] ?? pre.inquiry.kind}, {dt(pre.inquiry.created_at)}{details.length > 0 && <> · {details.map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(" · ")}</>}</p>
       <p class="msg">{pre.inquiry.message}</p>
-      <p class="note">W historii klienta zostanie odnośnik do tego zapytania. Sama wiadomość znika razem z zapytaniem po 12 miesiącach, więc to, co ważne, wpisz w szczegóły sprawy.</p>
+      <p class="note">Dane kontaktowe i szczegóły z formularza przepisują się do klienta i sprawy niżej. W historii zostanie odnośnik do zapytania, ale sama wiadomość znika razem z nim po 12 miesiącach, więc to, co z niej ważne, dopisz w szczegółach sprawy.</p>
     </section>
   )}
 
@@ -84,11 +85,11 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
           <CrmFields part="client" uid="nc" values={start} />
         </section>
         <section class="box">
-          <h2>Osoba kontaktowa <span class="note">(opcjonalnie)</span></h2>
+          <h2>Osoba kontaktowa <span class="note">(tu wpisujesz e-mail i telefon; opcjonalnie)</span></h2>
           <CrmFields part="person" uid="np" values={start} optional />
         </section>
         <section class="box">
-          <h2>Pierwsza sprawa <span class="note">(opcjonalnie: zostaw tytuł pusty, żeby dodać ją później)</span></h2>
+          <h2>Pierwsza sprawa <span class="note">(opcjonalnie: zostaw wszystkie pola puste, żeby dodać ją później)</span></h2>
           <CrmFields part="case" uid="nk" values={start} optional />
         </section>
         {formError && <p class="flash flash--err form-err" role="alert">{formError}</p>}
@@ -96,6 +97,7 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
       </form>
     </>
   )}
+  <SubmitOnce />
 </Panel>
 
 <style>
@@ -110,3 +112,4 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
   // a rejected form comes back at the top of a long page; bring its message into view
   document.querySelector(".new-client .form-err")?.scrollIntoView({ block: "center" });
 </script>
+

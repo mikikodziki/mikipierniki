@@ -207,10 +207,12 @@ const migrations: (string | ((conn: DatabaseSync) => void))[] = [
   `,
   `
   -- "Klienci" in the panel (src/server/crm.ts): a company or a private person, typed in by Dominika.
+  -- AUTOINCREMENT: an id is never given again, so a form left open on a deleted client, case, person or
+  -- entry can't change a newer one that would otherwise get the same id
   -- touched_at moves with every change to the client or anything under it; the clean-up deletes a
   -- client 3 years after it (privacy policy), and the rows below go with it (ON DELETE CASCADE)
   CREATE TABLE clients (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL CHECK (kind IN ('firma','osoba')),
     name TEXT NOT NULL,
     city TEXT,
@@ -223,7 +225,7 @@ const migrations: (string | ((conn: DatabaseSync) => void))[] = [
     touched_at TEXT NOT NULL
   );
   CREATE TABLE client_people (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     client_id INTEGER NOT NULL REFERENCES clients (id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     role TEXT,
@@ -235,7 +237,7 @@ const migrations: (string | ((conn: DatabaseSync) => void))[] = [
   CREATE INDEX client_people_client ON client_people (client_id);
   -- one inquiry or order; days are Warsaw calendar days (YYYY-MM-DD), amounts whole złoty
   CREATE TABLE cases (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     client_id INTEGER NOT NULL REFERENCES clients (id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('pierniki','warsztaty','vouchery','inne')),
@@ -252,7 +254,7 @@ const migrations: (string | ((conn: DatabaseSync) => void))[] = [
   CREATE INDEX cases_client ON cases (client_id);
   -- the history; an entry made from a form inquiry points to it until the inquiry's own clean-up (12 months)
   CREATE TABLE client_entries (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     client_id INTEGER NOT NULL REFERENCES clients (id) ON DELETE CASCADE,
     case_id INTEGER REFERENCES cases (id) ON DELETE SET NULL,
     on_day TEXT NOT NULL,
