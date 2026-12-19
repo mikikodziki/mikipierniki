@@ -1384,6 +1384,10 @@ try {
     h = await page("/panel/klienci");
     check("Do zrobienia: the 10 soonest (overdue first), a note and a link to all", stepsIn(h) === "00,01,02,03,04,05,06,07,08,09" && todoBox(h).includes(`10 najbliższych z ${totalSteps}`)
       && todoBox(h).includes(`Pokaż wszystkie (${totalSteps})`) && todoBox(h).includes('href="/panel/klienci?kroki=wszystkie#todo"'), `${stepsIn(h)} / ${totalSteps}`);
+    h = await page("/panel/klienci?ok=Stare&kroki=");
+    check("the show-all link doesn't carry an old message along", todoBox(h).includes('href="/panel/klienci?kroki=wszystkie#todo"'));
+    r = await post(`/panel/klienci/${many}`, { action: "step-done", case: String(q1("SELECT id FROM cases WHERE client_id = ? AND title = 'Sprawa 11'", many).id), d_kind: "telefon", d_text: "", d_next_step: "Krok-11", d_next_step_on: warsawDay(30) });
+    check("a step changed without a history text says so, not 'saved in the history'", msg(r, "ok") === "Następny krok zapisany.", msg(r, "ok"));
     h = await page("/panel/klienci?kroki=wszystkie");
     check("…all of them behind the link, with the way back", stepsIn(h) === "00,01,02,03,04,05,06,07,08,09,10,11" && todoBox(h).includes("Pokaż tylko 10 najbliższych"), stepsIn(h));
     check("the table shows each open case's step day (overdue in red)", /Sprawa 0[\s\S]{0,200}class="note nw late[^"]*"[^>]*> · krok /.test(h.replace(/ data-astro-cid-\w+/g, "")));

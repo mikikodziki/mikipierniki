@@ -19,6 +19,8 @@ const now = today();
 /** This address with the "all steps" switch flipped, the rest kept */
 const stepsUrl = (all: boolean) => {
   const u = new URLSearchParams(params);
+  u.delete("ok");
+  u.delete("err");
   if (all) u.set("kroki", "wszystkie");
   else u.delete("kroki");
   return `/panel/klienci${u.size ? `?${u}` : ""}#todo`;
