@@ -132,10 +132,16 @@ const tel = (p: string) => `tel:${p.replace(/[^\d+]/g, "")}`;
 const facts = [c.city, c.nip && `NIP ${c.nip}`, c.address].filter(Boolean);
 /** The rejected form, if it is this one (`row`: the person, case or entry it is about) */
 const fail = (action: string, row: number | string = "") => (failure && failure.action === action && failure.row === String(row) ? failure : undefined);
-/** Forms on this page; a rejection of anything else (an unknown action, a row gone meanwhile) shows at the top */
-const FORMS = ["save-client", "delete-client", "add-person", "edit-person", "delete-person", "status", "step-done", "add-case", "edit-case", "delete-case", "add-entry", "edit-entry", "delete-entry"];
-const rowGone = failure && failure.row !== "" && ![...people, ...cases, ...entries].some((r) => String(r.id) === failure!.row);
-const topError = failure && (!FORMS.includes(failure.action) || rowGone) ? failure : undefined;
+/**
+ * The forms this page renders (action:row, on the same conditions as below). A rejection of anything else
+ * (an unknown action, a row deleted or a case closed meanwhile in another window) shows at the top.
+ * Each table numbers its rows separately, so the row is matched together with the action.
+ */
+const rendered = new Set(["save-client:", "delete-client:", "add-person:", "add-case:", "add-entry:",
+  ...people.flatMap((p) => [`edit-person:${p.id}`, `delete-person:${p.id}`]),
+  ...cases.flatMap((k) => [`status:${k.id}`, `edit-case:${k.id}`, `delete-case:${k.id}`, ...(isOpen(k.status) ? [`step-done:${k.id}`] : [])]),
+  ...entries.flatMap((e) => [`edit-entry:${e.id}`, `delete-entry:${e.id}`])]);
+const topError = failure && !rendered.has(`${failure.action}:${failure.row}`) ? failure : undefined;
 ---
 <Panel title={c.name}>
   <Err f={topError} />
