@@ -29,6 +29,12 @@ type Block =
   | { small: string };
 
 const SIGNATURE = ["Do zobaczenia,", "Dominika", `${site.name} · mikipierniki.pl · tel. ${site.phone}`];
+/**
+ * Under every signed mail (all mail to customers): where the privacy policy is, which also tells the
+ * people Dominika keeps in the client records how their data is used (art. 14 RODO)
+ */
+const PRIVACY_LINE = "Jak przetwarzam dane osobowe:";
+const privacyUrl = () => `${config.siteUrl}/polityka-prywatnosci`;
 
 function render(blocks: Block[], opts: { signature?: boolean } = {}): { text: string; html: string } {
   const sig = opts.signature !== false;
@@ -39,7 +45,7 @@ function render(blocks: Block[], opts: { signature?: boolean } = {}): { text: st
       : "details" in b ? b.details.map(([k, v]) => `${k}: ${v}`).join("\n")
       : "button" in b ? `${b.button.label}: ${b.button.url}`
       : b.small),
-    ...(sig ? [SIGNATURE.join("\n")] : []),
+    ...(sig ? [SIGNATURE.join("\n"), `${PRIVACY_LINE} ${privacyUrl()}`] : []),
   ].join("\n\n");
 
   const e = escapeHtml;
@@ -53,6 +59,7 @@ function render(blocks: Block[], opts: { signature?: boolean } = {}): { text: st
   ).join("");
   const sigHtml = sig
     ? `<p style="margin:24px 0 0">${e(SIGNATURE[0])}<br><strong>${e(SIGNATURE[1])}</strong><br><span style="font-size:13px;color:${C.soft}">${e(SIGNATURE[2])}</span></p>`
+      + `<p style="margin:12px 0 0;font-size:12px;color:${C.soft}">${e(PRIVACY_LINE)} <a href="${e(privacyUrl())}" style="color:${C.soft}">polityka prywatności</a></p>`
     : "";
   const html = `<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
 <body style="margin:0;background:${C.sheet};color:${C.ink};font:16px/1.55 -apple-system,'Segoe UI',Roboto,Arial,sans-serif">

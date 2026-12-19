@@ -981,6 +981,12 @@ try {
   r = await api("/api/zapytanie", { kind: "kontakt", name: "Irena Firma", email: "irena@example.com", message: "A to już po dobie." });
   await settle();
   check("auto-reply works again after 24 h", mails().slice(beforeSecond).map(mail).some((x) => x.includes("To: irena@example.com") && x.includes("Dziękuję za wiadomość")));
+  {
+    const reply = byKind("inquiry-autoreply").at(-1) ?? "", notice = byKind("inquiry-notify").at(-1) ?? "";
+    const html = readFileSync(join(dataDir, "mail", mails().filter((f) => f.endsWith("-inquiry-autoreply.txt")).at(-1).replace(/\.txt$/, ".html")), "utf8");
+    check("mail to a customer ends with a link to the privacy policy (text and HTML); mail to Dominika doesn't", reply.includes("Jak przetwarzam dane osobowe: https://mikipierniki.pl/polityka-prywatnosci")
+      && html.includes('href="https://mikipierniki.pl/polityka-prywatnosci"') && !notice.includes("polityka-prywatnosci"), reply.slice(-300));
+  }
 
   // ---------- inquiries: hide the handled ones ----------
   {

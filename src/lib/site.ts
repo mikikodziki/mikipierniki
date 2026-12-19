@@ -60,7 +60,7 @@ export const legal: {
   lowTurnoutNoticeDays: "7",
   // the day the current versions were published; the "r." ends a sentence on the pages, so no full stop after it
   regulaminFrom: "21 listopada 2026 r.",
-  privacyFrom: "21 listopada 2026 r.",
+  privacyFrom: "19 grudnia 2026 r.",
 };
 
 /** Prices and usual hours per workshop type (docs/dane.md); the panel fills new terms with these. */
