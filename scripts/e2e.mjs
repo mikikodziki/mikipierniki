@@ -1371,6 +1371,23 @@ try {
     check("a private client's contact without a name takes the client's", r.status === 303 && q1("SELECT name FROM client_people WHERE client_id = ?", anna)?.name === "Anna Zielińska", String(r.status));
     r = await post("/panel/klienci/nowy", { kind: "firma", name: "Bez Tytułu", source: "inne", c_title: "", c_amount: "500", c_next_step: "zadzwonić" });
     check("first-case fields without a title → asks for the title instead of dropping them", r.status === 422 && plain(await r.text()).includes("Wpisz, czego dotyczy sprawa") && !q1("SELECT 1 AS x FROM clients WHERE name = 'Bez Tytułu'"));
+    // "Do zrobienia" shows the 10 soonest steps; the rest behind "Pokaż wszystkie"
+    r = await post("/panel/klienci/nowy", { kind: "firma", name: "Dwanaście Kroków", source: "inne", c_title: "Sprawa 0", c_kind: "inne", c_status: "rozmowa", c_next_step: "Krok-00", c_next_step_on: warsawDay(-3) });
+    const many = Number(loc(r).split("/").pop().split("?")[0]);
+    for (let i = 1; i < 12; i++) {
+      await post(`/panel/klienci/${many}`, { action: "add-case", c_title: `Sprawa ${i}`, c_kind: "inne", c_status: "rozmowa", c_next_step: `Krok-${String(i).padStart(2, "0")}`, c_next_step_on: warsawDay(i * 2) });
+    }
+    const todoBox = (h) => /<h2 id="todo"[\s\S]*?<\/section>/.exec(h)?.[0] ?? "";
+    const stepsIn = (h) => [...todoBox(h).matchAll(/Krok-(\d\d)/g)].map((m) => m[1]).join(",");
+    // every open case with a dated step counts, also other clients' ones still there
+    const totalSteps = all("SELECT 1 AS x FROM cases WHERE next_step IS NOT NULL AND next_step_on IS NOT NULL AND status NOT IN ('zrealizowana', 'odpadla')").length;
+    h = await page("/panel/klienci");
+    check("Do zrobienia: the 10 soonest (overdue first), a note and a link to all", stepsIn(h) === "00,01,02,03,04,05,06,07,08,09" && todoBox(h).includes(`10 najbliższych z ${totalSteps}`)
+      && todoBox(h).includes(`Pokaż wszystkie (${totalSteps})`) && todoBox(h).includes('href="/panel/klienci?kroki=wszystkie#todo"'), `${stepsIn(h)} / ${totalSteps}`);
+    h = await page("/panel/klienci?kroki=wszystkie");
+    check("…all of them behind the link, with the way back", stepsIn(h) === "00,01,02,03,04,05,06,07,08,09,10,11" && todoBox(h).includes("Pokaż tylko 10 najbliższych"), stepsIn(h));
+    check("the table shows each open case's step day (overdue in red)", /Sprawa 0[\s\S]{0,200}class="note nw late[^"]*"[^>]*> · krok /.test(h.replace(/ data-astro-cid-\w+/g, "")));
+    await post(`/panel/klienci/${many}`, { action: "delete-client", confirm: "on" });
     await api("/api/zapytanie", { kind: "zamowienie", name: "Ewa Telefon", email: "ewa@sklep-testowy.example", phone: "600700800 po 16", message: "Pierniki?", details: { data_odbioru: "2027-02-14" } });
     await settle();
     const ewaQ = q1("SELECT id FROM inquiries WHERE email = 'ewa@sklep-testowy.example'").id;

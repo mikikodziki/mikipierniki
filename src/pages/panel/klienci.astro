@@ -11,7 +11,18 @@ const filter: ClientFilter = CLIENT_FILTERS.includes(params.get("pokaz") as Clie
 const q = (params.get("q") ?? "").slice(0, 100);
 const { rows, counts } = clientList(filter, q);
 const todo = todoList();
+/** The list shows the 10 soonest steps (overdue first); ?kroki=wszystkie shows them all */
+const TODO_SHOWN = 10;
+const allSteps = params.get("kroki") === "wszystkie";
+const shownTodo = allSteps ? todo : todo.slice(0, TODO_SHOWN);
 const now = today();
+/** This address with the "all steps" switch flipped, the rest kept */
+const stepsUrl = (all: boolean) => {
+  const u = new URLSearchParams(params);
+  if (all) u.set("kroki", "wszystkie");
+  else u.delete("kroki");
+  return `/panel/klienci${u.size ? `?${u}` : ""}#todo`;
+};
 const url = (f: ClientFilter) => {
   const u = new URLSearchParams();
   if (f !== "wszyscy") u.set("pokaz", f);
@@ -23,9 +34,9 @@ const empty = q ? "Nikt nie pasuje do wyszukiwania." : filter === "wszyscy" ? "N
 <Panel title="Klienci">
   {todo.length > 0 && (
     <section class="box" aria-labelledby="todo">
-      <h2 id="todo">Do zrobienia</h2>
+      <h2 id="todo">Do zrobienia{todo.length > TODO_SHOWN && <span class="note"> ({allSteps ? `wszystkie ${todo.length}` : `${TODO_SHOWN} najbliższych z ${todo.length}`})</span>}</h2>
       <ul class="todo">
-        {todo.map((t) => (
+        {shownTodo.map((t) => (
           <li>
             <span class="when">
               {t.on < now ? <span class="pill pill--warn">zaległe</span> : t.on === now ? <span class="pill pill--new">dziś</span> : null}
@@ -35,6 +46,9 @@ const empty = q ? "Nikt nie pasuje do wyszukiwania." : filter === "wszyscy" ? "N
           </li>
         ))}
       </ul>
+      {todo.length > TODO_SHOWN && (
+        <p><a class="btn btn-ghost btn-small" href={stepsUrl(!allSteps)}>{allSteps ? `Pokaż tylko ${TODO_SHOWN} najbliższych` : `Pokaż wszystkie (${todo.length})`}</a></p>
+      )}
     </section>
   )}
 
@@ -75,7 +89,7 @@ const empty = q ? "Nikt nie pasuje do wyszukiwania." : filter === "wszyscy" ? "N
                   </td>
                   <td data-label="Sprawy w toku">
                     {c.open.map((k) => (
-                      <p class="case"><span class="pill">{caseStatusLabel[k.status]}</span> {k.title}{k.amount != null && <span class="note nw"> · {pln(k.amount)}</span>}</p>
+                      <p class="case"><span class="pill">{caseStatusLabel[k.status]}</span> {k.title}{k.amount != null && <span class="note nw"> · {pln(k.amount)}</span>}{k.next_step && k.next_step_on && <span class:list={["note nw", { late: k.next_step_on < now }]}> · krok {dayLabel(k.next_step_on)}</span>}</p>
                     ))}
                   </td>
                   <td data-label="Ostatni wpis">{c.lastEntry ? <><span class="nw">{dayLabel(c.lastEntry.on_day)}</span><br /><span class="note">{entryKindLabel[c.lastEntry.kind]}</span></> : ""}</td>
@@ -98,4 +112,6 @@ const empty = q ? "Nikt nie pasuje do wyszukiwania." : filter === "wszyscy" ? "N
   .search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 20rem; justify-content: flex-end; }
   .search .input { flex: 1 1 14rem; max-width: 26rem; padding-block: 10px; }
   .case { margin: 0 0 4px; }
+  .case .late { color: var(--berry); }
+  h2 .note { font-family: var(--body); font-size: .9rem; font-weight: 400; }
 </style>
