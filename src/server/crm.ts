@@ -365,7 +365,8 @@ export function deleteCase(clientId: number, caseId: number): void {
  * "Zrobione" at a case's next step: what was done goes into the history (if anything is written) and
  * the next step is replaced by the new one, or cleared.
  */
-export function stepDone(clientId: number, caseId: number, f: FormData): void {
+/** Returns whether an entry went into the history (only when "Co zrobiłaś" was filled in) */
+export function stepDone(clientId: number, caseId: number, f: FormData): boolean {
   const done = read(z.object({ text: text(4000, "Co zrobiłaś"), kind: z.enum(ENTRY_KINDS, "Wybierz rodzaj wpisu.") }), ["text", "kind"], f, "d_");
   const next = read(z.object({ next_step: text(300, "Następny krok"), next_step_on: day("Data następnego kroku") })
     .refine((n) => !n.next_step_on || !!n.next_step, "Wpisz, co jest następnym krokiem, albo usuń jego datę."), ["next_step", "next_step_on"], f, "d_");
@@ -376,6 +377,7 @@ export function stepDone(clientId: number, caseId: number, f: FormData): void {
     db.prepare("UPDATE cases SET next_step = ?, next_step_on = ?, updated_at = ? WHERE id = ?").run(next.next_step, next.next_step_on, nowIso(), caseId);
     touch(clientId);
   });
+  return !!done.text;
 }
 
 function checkEntryCase(clientId: number, e: EntryInput): void {

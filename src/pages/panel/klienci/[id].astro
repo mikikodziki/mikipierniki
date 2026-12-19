@@ -75,9 +75,8 @@ if (Astro.request.method === "POST") {
         ok = `Status: ${caseStatusLabel[String(f.get("status")) as CaseStatus]}.`;
         break;
       case "step-done":
-        stepDone(id, row("case"), f);
+        ok = stepDone(id, row("case"), f) ? "Zapisane w historii." : "Następny krok zapisany.";
         at = `#sprawa-${row("case")}`;
-        ok = "Zapisane w historii.";
         break;
       case "delete-case":
         confirmed();
