@@ -1271,6 +1271,16 @@ try {
     check("add a case, then correct it; the status change goes into the history", !!case2 && q1("SELECT amount, status FROM cases WHERE id = ?", case2)?.status === "odpadla"
       && !!q1("SELECT 1 AS x FROM client_entries WHERE case_id = ? AND kind = 'status' AND text = 'Nowa → Odpadła'", case2));
     await post(here, { action: "status", case: String(caseId), status: "zrealizowana" });
+    r = await post(here, { action: "step-done", case: String(caseId), d_kind: "mail", d_text: "Za późno", d_next_step: "", d_next_step_on: "2027-01-01" });
+    h = plain(await r.text());
+    check("a rejected form that isn't on the page any more (Zrobione of a case closed meanwhile) shows its message at the top", r.status === 422
+      && /<h1>[^<]*<\/h1>\s*<p class="flash flash--err form-err"[^>]*>[^<]*następnym krokiem/.test(h.replace(/ data-astro-cid-\w+/g, "")));
+    // a person's number that is also one of this client's case numbers (each table counts on its own)
+    const clash = Math.max(...all("SELECT id FROM cases WHERE client_id = ?", firmId).map((x) => x.id));
+    r = await post(here, { action: "edit-person", person: String(clash), p_name: "Nikt Taki" });
+    h = plain(await r.text());
+    check("a stale person form whose number matches a case still shows its message", r.status === 422 && h.includes("Nie znalazłam tego (osoba)") && !all("SELECT 1 AS x FROM client_people WHERE id = ? AND client_id = ?", clash, firmId).length,
+      String(r.status));
     h = await page("/panel/klienci");
     check("all cases closed: under Po realizacji, nothing to do", h.includes("Po realizacji (1)") && h.includes("W toku (0)") && !h.includes("Do zrobienia") && (await page("/panel/klienci?pokaz=klienci")).includes("Piernikowo Testowe"));
     const touchedBefore = q1("SELECT touched_at FROM clients WHERE id = ?", firmId).touched_at;
