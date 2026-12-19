@@ -2,6 +2,7 @@
 /** Layout for Dominika's admin panel (/panel). Not indexed, no site header or footer. */
 import "@/styles/global.css";
 import { backupState, lowerFirst } from "@/server/backups";
+import { dueCount } from "@/server/crm";
 import { outboxStats } from "@/server/mail";
 import { newsCount, panelNews } from "@/server/news";
 
@@ -14,11 +15,13 @@ const err = Astro.url.searchParams.get("err");
 const mail = outboxStats();
 const backup = backupState(1).problem;
 const here = Astro.url.pathname;
-const nav: { href: string; label: string; fresh?: number }[] = [
-  { href: "/panel", label: "Co nowego", fresh: newsCount(panelNews()) },
+/** `fresh` is the number next to a tab, `freshLabel` what it counts (for screen readers) */
+const nav: { href: string; label: string; fresh?: number; freshLabel?: string }[] = [
+  { href: "/panel", label: "Co nowego", fresh: newsCount(panelNews()), freshLabel: "do przeczytania" },
   { href: "/panel/terminy", label: "Terminy" },
   { href: "/panel/newsletter", label: "Powiadomienia" },
   { href: "/panel/zapytania", label: "Zapytania" },
+  { href: "/panel/klienci", label: "Klienci", fresh: dueCount(), freshLabel: "do zrobienia na dziś" },
   { href: "/panel/statystyki", label: "Statystyki" },
   { href: "/panel/kopie", label: "Kopie" },
 ];
@@ -37,7 +40,8 @@ const nav: { href: string; label: string; fresh?: number }[] = [
       <div class="wrap bar-in">
         <a class="brand" href="/panel">Panel Miki Pierniki</a>
         <nav aria-label="Panel">
-          {nav.map((n) => <a href={n.href} aria-current={here === n.href ? "page" : undefined}>{n.label}{!!n.fresh && <span class="fresh" data-news-count><span>{n.fresh}</span><span class="sr-only"> do przeczytania</span></span>}</a>)}
+          {/* a client's page counts as the "Klienci" tab (aria-current="true": part of it, not the page itself) */}
+          {nav.map((n) => <a href={n.href} aria-current={here === n.href ? "page" : n.href === "/panel/klienci" && here.startsWith("/panel/klienci/") ? "true" : undefined}>{n.label}{!!n.fresh && <span class="fresh" data-news-count={n.href === "/panel" ? "" : undefined}><span>{n.fresh}</span><span class="sr-only"> {n.freshLabel}</span></span>}</a>)}
           <a href="/" target="_blank">Strona ↗</a>
         </nav>
       </div>
@@ -71,7 +75,7 @@ const nav: { href: string; label: string; fresh?: number }[] = [
   .brand { font-family: var(--display); font-weight: var(--display-weight); font-size: 1.2rem; color: var(--on-dark); text-decoration: none; }
   .bar nav { display: flex; flex-wrap: wrap; gap: 4px 18px; }
   .bar nav a { color: var(--on-dark); text-decoration: none; font-weight: 500; }
-  .bar nav a[aria-current="page"] { color: var(--tan); }
+  .bar nav a[aria-current] { color: var(--tan); }
   .bar .fresh { display: inline-block; min-width: 1.6em; margin-left: 6px; padding: 0 .4em; border-radius: 999px; background: var(--tan); color: var(--dark); font-size: .78rem; font-weight: 700; line-height: 1.6; text-align: center; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .panel { display: grid; gap: 20px; padding-block: 28px 64px; }
@@ -99,8 +103,9 @@ const nav: { href: string; label: string; fresh?: number }[] = [
   .grid3 { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
   details > summary { cursor: pointer; font-weight: 600; }
   /* fields sit on the light panel card, so they take the deeper cream to stay visible */
-  .box .input, .box .radio { background: var(--panel-deep); }
-  .box .input:hover, .box .input:focus { background: var(--field-strong); }
+  /* background-color only: the shorthand also dropped the arrow image of the selects */
+  .box .input, .box .radio { background-color: var(--panel-deep); }
+  .box .input:hover, .box .input:focus { background-color: var(--field-strong); }
   .box .radio:has(input:checked) { background: color-mix(in srgb, var(--tan) 30%, var(--panel-deep)); }
   /* on a phone every table row becomes a small card; data-label names the cells that need it */
   @media (max-width: 700px) {

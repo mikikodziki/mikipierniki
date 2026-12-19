@@ -1,0 +1,120 @@
+---
+/**
+ * The fields of one part of a client (crm.ts) for a panel form: the client itself, a contact person,
+ * a case or a history entry. Names carry the prefix crm.ts reads (p_, c_, e_); `uid` keeps the ids of
+ * several forms on one page apart. `values` fills them in (a row being edited, or what was typed).
+ */
+import {
+  CASE_KINDS, CASE_STATUSES, caseKindLabel, caseStatusLabel, CLIENT_KINDS, clientKindLabel, ENTRY_KINDS, entryKindLabel, SOURCES, sourceLabel, today,
+  type CaseRow, type EntryKind,
+} from "@/server/crm";
+
+interface Props {
+  part: "client" | "person" | "case" | "entry";
+  uid: string;
+  values?: Record<string, string | number | null | undefined>;
+  /** entry: the client's cases to pick from */
+  cases?: Pick<CaseRow, "id" | "title">[];
+  /** entry: one the app wrote keeps its kind */
+  fixedKind?: EntryKind;
+  /** person, case: the whole part may stay empty (the "new client" form), so nothing in it is required */
+  optional?: boolean;
+}
+const { part, uid, values = {}, cases = [], fixedKind, optional = false } = Astro.props;
+const v = (k: string) => (values[k] == null ? "" : String(values[k]));
+const id = (k: string) => `${uid}-${k}`;
+/** The phone rule of the public forms (fields.phone) */
+const PHONE = "[0-9 +\\(\\)\\-]{9,20}";
+const noHealth = "bez informacji o zdrowiu, np. alergiach";
+---
+{part === "client" && (
+  <div class="crm-grid">
+    <label class="field" for={id("kind")}>Kto to
+      <select class="input" id={id("kind")} name="kind">
+        {CLIENT_KINDS.map((k) => <option value={k} selected={(v("kind") || "firma") === k}>{clientKindLabel[k]}</option>)}
+      </select>
+    </label>
+    <label class="field" for={id("name")}>Nazwa <span class="hint">osobę prywatną można pominąć</span>
+      <input class="input" id={id("name")} name="name" maxlength="160" value={v("name")} />
+    </label>
+    <label class="field" for={id("city")}>Miasto <span class="hint">opcjonalnie</span><input class="input" id={id("city")} name="city" maxlength="80" value={v("city")} /></label>
+    <label class="field" for={id("website")}>Strona www <span class="hint">opcjonalnie</span><input class="input" id={id("website")} name="website" maxlength="200" placeholder="np. firma.pl" value={v("website")} /></label>
+    <label class="field" for={id("nip")}>NIP <span class="hint">do faktury</span><input class="input" id={id("nip")} name="nip" maxlength="20" inputmode="numeric" value={v("nip")} /></label>
+    <label class="field" for={id("source")}>Skąd
+      <select class="input" id={id("source")} name="source">
+        {SOURCES.map((s) => <option value={s} selected={(v("source") || "od-nich") === s}>{sourceLabel[s]}</option>)}
+      </select>
+    </label>
+    <label class="field wide" for={id("address")}>Adres <span class="hint">do faktury albo dostawy, opcjonalnie</span><input class="input" id={id("address")} name="address" maxlength="300" value={v("address")} /></label>
+    <label class="field wide" for={id("notes")}>Stała notatka <span class="hint">np. jak płacą, kto akceptuje projekty; {noHealth}</span>
+      <textarea class="input" id={id("notes")} name="notes" rows="3" maxlength="4000">{v("notes")}</textarea>
+    </label>
+  </div>
+)}
+
+{part === "person" && (
+  <div class="crm-grid">
+    <label class="field" for={id("p_name")}>Imię i nazwisko<input class="input" id={id("p_name")} name="p_name" required={!optional} minlength="2" maxlength="120" value={v("p_name")} /></label>
+    <label class="field" for={id("p_role")}>Stanowisko <span class="hint">opcjonalnie</span><input class="input" id={id("p_role")} name="p_role" maxlength="120" value={v("p_role")} /></label>
+    <label class="field" for={id("p_email")}>E-mail <span class="hint">opcjonalnie</span><input class="input" type="email" id={id("p_email")} name="p_email" maxlength="200" value={v("p_email")} /></label>
+    <label class="field" for={id("p_phone")}>Telefon <span class="hint">opcjonalnie</span><input class="input" type="tel" id={id("p_phone")} name="p_phone" pattern={PHONE} value={v("p_phone")} /></label>
+    <label class="field wide" for={id("p_notes")}>Notatka o osobie <span class="hint">{noHealth}</span><input class="input" id={id("p_notes")} name="p_notes" maxlength="1000" value={v("p_notes")} /></label>
+  </div>
+)}
+
+{part === "case" && (
+  <div class="crm-grid">
+    <label class="field wide" for={id("c_title")}>Czego dotyczy<input class="input" id={id("c_title")} name="c_title" required={!optional} minlength="2" maxlength="160" placeholder="np. Pierniki z logo na święta 2026" value={v("c_title")} /></label>
+    <label class="field" for={id("c_kind")}>Rodzaj
+      <select class="input" id={id("c_kind")} name="c_kind">
+        {CASE_KINDS.map((k) => <option value={k} selected={(v("c_kind") || "pierniki") === k}>{caseKindLabel[k]}</option>)}
+      </select>
+    </label>
+    <label class="field" for={id("c_status")}>Status
+      <select class="input" id={id("c_status")} name="c_status">
+        {CASE_STATUSES.map((s) => <option value={s} selected={(v("c_status") || "nowa") === s}>{caseStatusLabel[s]}</option>)}
+      </select>
+    </label>
+    <label class="field" for={id("c_amount")}>Kwota (zł) <span class="hint">oferty albo zamówienia</span><input class="input" id={id("c_amount")} name="c_amount" inputmode="numeric" pattern="[0-9 ]{1,9}" value={v("c_amount")} /></label>
+    <label class="field" for={id("c_due_on")}>Termin realizacji <span class="hint">odbiór, warsztaty</span><input class="input" type="date" id={id("c_due_on")} name="c_due_on" value={v("c_due_on")} /></label>
+    <label class="field" for={id("c_deposit_on")}>Zadatek wpłacony <span class="hint">kiedy</span><input class="input" type="date" id={id("c_deposit_on")} name="c_deposit_on" value={v("c_deposit_on")} /></label>
+    <label class="field wide" for={id("c_details")}>Szczegóły <span class="hint">liczba sztuk, osób, motyw; {noHealth}</span>
+      <textarea class="input" id={id("c_details")} name="c_details" rows="3" maxlength="4000">{v("c_details")}</textarea>
+    </label>
+    <label class="field" for={id("c_next_step")}>Następny krok <span class="hint">opcjonalnie</span><input class="input" id={id("c_next_step")} name="c_next_step" maxlength="300" placeholder="np. zadzwonić po akcept projektu" value={v("c_next_step")} /></label>
+    <label class="field" for={id("c_next_step_on")}>Kiedy <span class="hint">pojawi się w „Do zrobienia”</span><input class="input" type="date" id={id("c_next_step_on")} name="c_next_step_on" value={v("c_next_step_on")} /></label>
+  </div>
+)}
+
+{part === "entry" && (
+  <div class="crm-grid">
+    <label class="field" for={id("e_on_day")}>Dzień<input class="input" type="date" id={id("e_on_day")} name="e_on_day" required value={v("e_on_day") || today()} /></label>
+    {fixedKind ? (
+      <p class="field">Rodzaj<span class="kind">{entryKindLabel[fixedKind]}</span><input type="hidden" name="e_kind" value="notatka" /></p>
+    ) : (
+      <label class="field" for={id("e_kind")}>Rodzaj
+        <select class="input" id={id("e_kind")} name="e_kind">
+          {ENTRY_KINDS.map((k) => <option value={k} selected={(v("e_kind") || "telefon") === k}>{entryKindLabel[k]}</option>)}
+        </select>
+      </label>
+    )}
+    {cases.length > 0 && (
+      <label class="field" for={id("e_case_id")}>Sprawa
+        <select class="input" id={id("e_case_id")} name="e_case_id">
+          <option value="">ogólnie, bez sprawy</option>
+          {cases.map((c) => <option value={c.id} selected={v("e_case_id") === String(c.id)}>{c.title}</option>)}
+        </select>
+      </label>
+    )}
+    <label class="field wide" for={id("e_text")}>Co się wydarzyło <span class="hint">{noHealth}</span>
+      <textarea class="input" id={id("e_text")} name="e_text" rows="3" required maxlength="4000">{v("e_text")}</textarea>
+    </label>
+  </div>
+)}
+
+<style>
+  .crm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 12px 14px; align-items: end; }
+  .crm-grid .wide { grid-column: 1 / -1; }
+  .crm-grid textarea.input { min-height: 72px; }
+  .kind { flex: 1 0 100%; padding: 12px 0; text-transform: none; letter-spacing: normal; font-size: .95rem; font-weight: 400; }
+</style>

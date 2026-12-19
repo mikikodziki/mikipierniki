@@ -1,0 +1,101 @@
+---
+/** "Klienci": companies and private clients Dominika keeps track of (src/server/crm.ts), with what is due. */
+import Panel from "@/layouts/Panel.astro";
+import { pln } from "@/lib/format";
+import { CLIENT_FILTERS, clientFilterLabel, clientList, caseStatusLabel, dayLabel, entryKindLabel, today, todoList, type ClientFilter } from "@/server/crm";
+
+export const prerender = false;
+
+const params = Astro.url.searchParams;
+const filter: ClientFilter = CLIENT_FILTERS.includes(params.get("pokaz") as ClientFilter) ? (params.get("pokaz") as ClientFilter) : "wszyscy";
+const q = (params.get("q") ?? "").slice(0, 100);
+const { rows, counts } = clientList(filter, q);
+const todo = todoList();
+const now = today();
+const url = (f: ClientFilter) => {
+  const u = new URLSearchParams();
+  if (f !== "wszyscy") u.set("pokaz", f);
+  if (q) u.set("q", q);
+  return `/panel/klienci${u.size ? `?${u}` : ""}`;
+};
+const empty = q ? "Nikt nie pasuje do wyszukiwania." : filter === "wszyscy" ? "Nie ma jeszcze klientów. Dodaj pierwszego albo przenieś zapytanie z zakładki „Zapytania”." : "Nikogo w tej grupie.";
+---
+<Panel title="Klienci">
+  {todo.length > 0 && (
+    <section class="box" aria-labelledby="todo">
+      <h2 id="todo">Do zrobienia</h2>
+      <ul class="todo">
+        {todo.map((t) => (
+          <li>
+            <span class="when">
+              {t.on < now ? <span class="pill pill--warn">zaległe</span> : t.on === now ? <span class="pill pill--new">dziś</span> : null}
+              <span class="nw">{dayLabel(t.on)}</span>
+            </span>
+            <span><b>{t.step}</b> · <a href={`/panel/klienci/${t.clientId}#sprawa-${t.caseId}`}>{t.client}</a> <span class="note">({t.title})</span></span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+
+  <section class="box">
+    <div class="actions top">
+      <a class="btn btn-primary btn-small" href="/panel/klienci/nowy">Dodaj klienta</a>
+      <form method="get" action="/panel/klienci" class="search" role="search">
+        {filter !== "wszyscy" && <input type="hidden" name="pokaz" value={filter} />}
+        <label class="sr-only" for="q">Szukaj klienta</label>
+        <input class="input" type="search" id="q" name="q" value={q} maxlength="100" placeholder="Nazwa, osoba, e-mail, telefon, miasto" />
+        <button class="btn btn-ghost btn-small">Szukaj</button>
+        {q && <a class="btn btn-ghost btn-small" href={filter === "wszyscy" ? "/panel/klienci" : `/panel/klienci?pokaz=${filter}`}>Wyczyść</a>}
+      </form>
+    </div>
+    <nav class="actions" aria-label="Których klientów pokazać">
+      {CLIENT_FILTERS.map((k) => (
+        <a class={`btn btn-small ${k === filter ? "btn-primary" : "btn-ghost"}`} href={url(k)} aria-current={k === filter ? "page" : undefined}>{clientFilterLabel[k]} ({counts[k]})</a>
+      ))}
+    </nav>
+    <p class="note">„W toku” to klienci z otwartą sprawą, „Zrealizowane” ci, z którymi coś już zrobiłaś, a teraz nic nie trwa. Klient znika sam 3 lata po ostatniej zmianie (polityka prywatności).</p>
+    {rows.length === 0 ? <p>{empty}</p> : (
+      <div class="scroll">
+        <table class="tbl">
+          <thead><tr><th>Klient</th><th>Kontakt</th><th>Sprawy w toku</th><th>Ostatni wpis</th></tr></thead>
+          <tbody>
+            {rows.map((c) => {
+              const p = c.people[0];
+              return (
+                <tr>
+                  <td>
+                    <a href={`/panel/klienci/${c.id}`}><b>{c.name}</b></a>
+                    {c.state === "klienci" && <> <span class="pill pill--ok">zrealizowane</span></>}
+                    {(c.city || c.kind === "osoba") && <><br /><span class="note">{[c.kind === "osoba" ? "osoba prywatna" : null, c.city].filter(Boolean).join(", ")}</span></>}
+                  </td>
+                  <td data-label="Kontakt">
+                    {p ? <>{p.name !== c.name && <>{p.name}{p.role && <span class="note">, {p.role}</span>}<br /></>}{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}{p.email && p.phone && <br />}{p.phone && <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`}>{p.phone}</a>}</> : ""}
+                    {c.people.length > 1 && <><br /><span class="note">+ {c.people.length - 1} os.</span></>}
+                  </td>
+                  <td data-label="W toku">
+                    {c.open.map((k) => (
+                      <p class="case"><span class="pill">{caseStatusLabel[k.status]}</span> {k.title}{k.amount != null && <span class="note nw"> · {pln(k.amount)}</span>}</p>
+                    ))}
+                  </td>
+                  <td data-label="Ostatni wpis">{c.lastEntry ? <><span class="nw">{dayLabel(c.lastEntry.on_day)}</span><br /><span class="note">{entryKindLabel[c.lastEntry.kind]}</span></> : ""}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+    {counts.wszyscy > 0 && <p><a class="btn btn-ghost btn-small" href="/panel/eksport?co=klienci">Pobierz CSV (wszyscy z osobami)</a></p>}
+  </section>
+</Panel>
+
+<style>
+  .todo { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  .todo li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+  .when { display: inline-flex; gap: 6px; align-items: baseline; min-width: 9.5rem; }
+  .top { justify-content: space-between; }
+  .search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 20rem; justify-content: flex-end; }
+  .search .input { flex: 1 1 14rem; max-width: 26rem; padding-block: 10px; }
+  .case { margin: 0 0 4px; }
+</style>

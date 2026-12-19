@@ -2,6 +2,7 @@
 import Panel from "@/layouts/Panel.astro";
 import { UserError } from "@/server/http";
 import { INQUIRY_FILTERS, inquiries, inquiryCounts, inquiryKindLabel, setInquiryHidden, type InquiryFilter } from "@/server/inquiries";
+import { inquiryClients } from "@/server/crm";
 import { back } from "@/server/panel";
 
 export const prerender = false;
@@ -27,13 +28,14 @@ if (Astro.request.method === "POST") {
 const filter = asFilter(Astro.url.searchParams.get("pokaz"));
 const rows = inquiries(filter, 200);
 const counts = inquiryCounts();
+const clientOf = inquiryClients();
 const filterLabel: Record<InquiryFilter, string> = { aktywne: "Aktywne", ukryte: "Ukryte", wszystkie: "Wszystkie" };
 const empty: Record<InquiryFilter, string> = { aktywne: "Brak aktywnych zapytań.", ukryte: "Nic nie jest ukryte.", wszystkie: "Brak zapytań." };
 const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "Europe/Warsaw", dateStyle: "short", timeStyle: "short" });
 ---
 <Panel title="Zapytania z formularzy">
   <section class="box">
-    <p class="note">Każde zapytanie przychodzi też mailem; odpowiedź na tamtego maila trafia prosto do nadawcy. Tu jest kopia z ostatnich 12 miesięcy. Zapytanie, które jest już załatwione, możesz ukryć; zostaje w zakładce „Ukryte” i znika razem z innymi po 12 miesiącach.</p>
+    <p class="note">Każde zapytanie przychodzi też mailem; odpowiedź na tamtego maila trafia prosto do nadawcy. Tu jest kopia z ostatnich 12 miesięcy. Zapytanie, które jest już załatwione, możesz ukryć; zostaje w zakładce „Ukryte” i znika razem z innymi po 12 miesiącach. „Do klientów” zakłada z zapytania sprawę u klienta (nowego albo tego, którego już masz), żeby śledzić ją do końca, i ukrywa je tutaj.</p>
     <nav class="actions" aria-label="Które zapytania pokazać">
       {INQUIRY_FILTERS.map((k) => (
         <a class={`btn btn-small ${k === filter ? "btn-primary" : "btn-ghost"}`} href={listUrl(k)} aria-current={k === filter ? "page" : undefined}>{filterLabel[k]} ({counts[k]})</a>
@@ -57,11 +59,18 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
                     <p class="msg">{r.message}</p>
                   </td>
                   <td>
-                    <form method="post">
-                      <input type="hidden" name="id" value={r.id} />
-                      <input type="hidden" name="pokaz" value={filter} />
-                      <button class="btn btn-ghost btn-small" type="submit" name="action" value={r.hidden_at ? "show" : "hide"} aria-label={`${r.hidden_at ? "Przywróć" : "Ukryj"} zapytanie od: ${r.name}`}>{r.hidden_at ? "Przywróć" : "Ukryj"}</button>
-                    </form>
+                    <div class="acts">
+                      {clientOf.has(r.id) ? (
+                        <p class="note">u klienta: <a href={`/panel/klienci/${clientOf.get(r.id)!.id}`}>{clientOf.get(r.id)!.name}</a></p>
+                      ) : (
+                        <a class="btn btn-primary btn-small" href={`/panel/klienci/nowy?zapytanie=${r.id}`} aria-label={`Do klientów: zapytanie od ${r.name}`}>Do klientów</a>
+                      )}
+                      <form method="post">
+                        <input type="hidden" name="id" value={r.id} />
+                        <input type="hidden" name="pokaz" value={filter} />
+                        <button class="btn btn-ghost btn-small" type="submit" name="action" value={r.hidden_at ? "show" : "hide"} aria-label={`${r.hidden_at ? "Przywróć" : "Ukryj"} zapytanie od: ${r.name}`}>{r.hidden_at ? "Przywróć" : "Ukryj"}</button>
+                      </form>
+                    </div>
                   </td>
                 </tr>
               );
@@ -76,4 +85,6 @@ const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "E
 <style>
   .msg { white-space: pre-wrap; max-width: 60ch; }
   .scroll { position: relative; }
+  .acts { display: grid; gap: 8px; justify-items: start; }
+  .acts .note { max-width: 14rem; }
 </style>

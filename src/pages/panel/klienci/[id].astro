@@ -1,0 +1,358 @@
+---
+/** One client (src/server/crm.ts): data, contact people, cases with their next steps, and the history. */
+import Panel from "@/layouts/Panel.astro";
+import CrmFields from "@/components/panel/CrmFields.astro";
+import { pln } from "@/lib/format";
+import {
+  addCase, addEntry, addInquiryToClient, addPerson, CASE_STATUSES, caseFromForm, caseKindLabel, caseStatusLabel, clientFromForm, clientKindLabel, dayLabel,
+  deleteCase, deleteClient, deleteEntry, deletePerson, ENTRY_KINDS, entryFromForm, entryKindLabel, getClient, isOpen, personFromForm, setCaseStatus,
+  sourceLabel, stepDone, today, updateCase, updateClient, updateEntry, updatePerson, websiteHref, type CaseStatus,
+} from "@/server/crm";
+import { UserError } from "@/server/http";
+import { back } from "@/server/panel";
+
+export const prerender = false;
+
+const id = Number(Astro.params.id);
+const here = `/panel/klienci/${Astro.params.id}`;
+
+if (Astro.request.method === "POST") {
+  const f = await Astro.request.formData().catch(() => new FormData());
+  const action = String(f.get("action"));
+  const row = (k: string) => Number(f.get(k));
+  const confirmed = () => { if (f.get("confirm") !== "on") throw new UserError("Zaznacz potwierdzenie, żeby usunąć."); };
+  // where to come back to after a change: the part of the page the form was in
+  let at = "";
+  try {
+    if (!Number.isInteger(id)) throw new UserError("Nie ma takiego klienta.");
+    let ok = "Zapisano.";
+    switch (action) {
+      case "save-client":
+        updateClient(id, clientFromForm(f));
+        ok = "Dane klienta zapisane.";
+        break;
+      case "delete-client":
+        confirmed();
+        if (!deleteClient(id)) throw new UserError("Nie ma takiego klienta (mógł zostać usunięty).");
+        return back("/panel/klienci", { ok: "Klient usunięty razem z osobami, sprawami i historią." });
+      case "add-person":
+        addPerson(id, personFromForm(f));
+        at = "#osoby";
+        ok = "Osoba dodana.";
+        break;
+      case "edit-person":
+        updatePerson(id, row("person"), personFromForm(f));
+        at = "#osoby";
+        ok = "Osoba poprawiona.";
+        break;
+      case "delete-person":
+        confirmed();
+        deletePerson(id, row("person"));
+        at = "#osoby";
+        ok = "Osoba usunięta.";
+        break;
+      case "add-case":
+        addCase(id, caseFromForm(f));
+        at = "#sprawy";
+        ok = "Sprawa dodana.";
+        break;
+      case "edit-case":
+        updateCase(id, row("case"), caseFromForm(f));
+        at = `#sprawa-${row("case")}`;
+        ok = "Sprawa poprawiona.";
+        break;
+      case "status":
+        setCaseStatus(id, row("case"), String(f.get("status")));
+        at = `#sprawa-${row("case")}`;
+        ok = `Status: ${caseStatusLabel[String(f.get("status")) as CaseStatus]}.`;
+        break;
+      case "step-done":
+        stepDone(id, row("case"), f);
+        at = `#sprawa-${row("case")}`;
+        ok = "Zapisane w historii.";
+        break;
+      case "delete-case":
+        confirmed();
+        deleteCase(id, row("case"));
+        at = "#sprawy";
+        ok = "Sprawa usunięta. Jej wpisy zostały w historii.";
+        break;
+      case "add-entry":
+        addEntry(id, entryFromForm(f));
+        at = "#historia";
+        ok = "Wpis dodany.";
+        break;
+      case "edit-entry":
+        updateEntry(id, row("entry"), entryFromForm(f));
+        at = `#wpis-${row("entry")}`;
+        ok = "Wpis poprawiony.";
+        break;
+      case "delete-entry":
+        confirmed();
+        deleteEntry(id, row("entry"));
+        at = "#historia";
+        ok = "Wpis usunięty.";
+        break;
+      case "from-inquiry":
+        addInquiryToClient(id, row("inquiry"));
+        at = "#sprawy";
+        ok = "Zapytanie dodane jako nowa sprawa. Zniknęło z aktywnych zapytań.";
+        break;
+      default:
+        throw new UserError("Nieznana akcja.");
+    }
+    return back(here + at, { ok });
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    if (e.status === 404) return back("/panel/klienci", { err: e.message });
+    // the message shows at the top of the page, so no jump to the form's part
+    return back(here, { err: e.message });
+  }
+}
+
+const data = Number.isInteger(id) ? getClient(id) : undefined;
+if (!data) return back("/panel/klienci", { err: "Nie ma takiego klienta (mógł zostać usunięty)." });
+const { client: c, people, cases, entries } = data;
+const now = today();
+const caseTitle = new Map(cases.map((k) => [k.id, k.title]));
+const STATUS_PILL: Record<CaseStatus, string> = {
+  nowa: "pill--proposed", rozmowa: "", oferta: "", potwierdzona: "pill--open", zrealizowana: "pill--ok", odpadla: "pill--cancelled",
+};
+const tel = (p: string) => `tel:${p.replace(/[^\d+]/g, "")}`;
+const facts = [c.city, c.nip && `NIP ${c.nip}`, c.address].filter(Boolean);
+---
+<Panel title={c.name}>
+  <section class="box">
+    <p class="note">{clientKindLabel[c.kind]} · {sourceLabel[c.source]} · w kartotece od {dayLabel(today(new Date(c.created_at)))}</p>
+    {(facts.length > 0 || c.website) && (
+      <p>{facts.join(" · ")}{facts.length > 0 && c.website && " · "}{c.website && <a href={websiteHref(c.website)} target="_blank" rel="noopener noreferrer">{c.website} ↗</a>}</p>
+    )}
+    {c.notes && <p class="msg note-box">{c.notes}</p>}
+    <div class="acts">
+      <a class="btn btn-ghost btn-small" href="/panel/klienci">← Wszyscy klienci</a>
+      <details>
+        <summary>Popraw dane</summary>
+        <form method="post" class="inner">
+          <input type="hidden" name="action" value="save-client" />
+          <CrmFields part="client" uid="ec" values={{ ...c }} />
+          <div><button class="btn btn-primary btn-small">Zapisz dane</button></div>
+        </form>
+      </details>
+      <details>
+        <summary>Usuń klienta</summary>
+        <form method="post" class="inner confirm">
+          <input type="hidden" name="action" value="delete-client" />
+          <label class="check" for="del-client"><input type="checkbox" id="del-client" name="confirm" required /><span>usuń na stałe klienta z osobami, sprawami i historią (np. na prośbę o usunięcie danych)</span></label>
+          <div><button class="btn btn-ghost btn-small">Usuń klienta</button></div>
+        </form>
+      </details>
+    </div>
+  </section>
+
+  <section class="box" id="osoby" aria-labelledby="osoby-h">
+    <h2 id="osoby-h">{c.kind === "osoba" ? "Kontakt" : "Osoby kontaktowe"}</h2>
+    {people.length === 0 && <p class="note">Nikogo jeszcze nie ma.</p>}
+    <ul class="people">
+      {people.map((p) => (
+        <li>
+          <p><b>{p.name}</b>{p.role && <span class="note">, {p.role}</span>}</p>
+          <p>{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}{p.email && p.phone && " · "}{p.phone && <a href={tel(p.phone)}>{p.phone}</a>}</p>
+          {p.notes && <p class="note">{p.notes}</p>}
+          <div class="acts">
+            <details>
+              <summary>Popraw</summary>
+              <form method="post" class="inner">
+                <input type="hidden" name="action" value="edit-person" /><input type="hidden" name="person" value={p.id} />
+                <CrmFields part="person" uid={`ep${p.id}`} values={{ p_name: p.name, p_role: p.role, p_email: p.email, p_phone: p.phone, p_notes: p.notes }} />
+                <div><button class="btn btn-primary btn-small">Zapisz osobę</button></div>
+              </form>
+            </details>
+            <details>
+              <summary>Usuń</summary>
+              <form method="post" class="inner confirm">
+                <input type="hidden" name="action" value="delete-person" /><input type="hidden" name="person" value={p.id} />
+                <label class="check" for={`del-p${p.id}`}><input type="checkbox" id={`del-p${p.id}`} name="confirm" required /><span>na pewno usuń tę osobę</span></label>
+                <div><button class="btn btn-ghost btn-small">Usuń osobę</button></div>
+              </form>
+            </details>
+          </div>
+        </li>
+      ))}
+    </ul>
+    <details class="add">
+      <summary class="btn btn-ghost btn-small">Dodaj osobę</summary>
+      <form method="post" class="inner">
+        <input type="hidden" name="action" value="add-person" />
+        <CrmFields part="person" uid="ap" />
+        <div><button class="btn btn-primary btn-small">Dodaj osobę</button></div>
+      </form>
+    </details>
+  </section>
+
+  <section class="box" id="sprawy" aria-labelledby="sprawy-h">
+    <h2 id="sprawy-h">Sprawy</h2>
+    {cases.length === 0 && <p class="note">Nie ma jeszcze spraw. Sprawa to jedno zapytanie albo zamówienie: ma status, kwotę i następny krok.</p>}
+    {cases.map((k) => {
+      const open = isOpen(k.status);
+      const due = open && k.next_step && k.next_step_on;
+      return (
+        <article class:list={["case", { closed: !open }]} id={`sprawa-${k.id}`}>
+          <div class="case-head">
+            <h3>{k.title}</h3>
+            <span class:list={["pill", STATUS_PILL[k.status]]}>{caseStatusLabel[k.status]}</span>
+          </div>
+          <p class="note">
+            {[caseKindLabel[k.kind], k.amount != null ? pln(k.amount) : null, k.due_on ? `termin realizacji ${dayLabel(k.due_on)}` : null,
+              k.deposit_on ? `zadatek wpłacony ${dayLabel(k.deposit_on)}` : null].filter(Boolean).join(" · ")}
+          </p>
+          {k.details && <p class="msg">{k.details}</p>}
+          {open && k.next_step && (
+            <p class="next">
+              <span>Następny krok:</span>
+              {due && k.next_step_on! < now && <span class="pill pill--warn">zaległe</span>}
+              {due && k.next_step_on === now && <span class="pill pill--new">dziś</span>}
+              {k.next_step_on && <span class="nw">{dayLabel(k.next_step_on)}</span>}
+              <b>{k.next_step}</b>
+            </p>
+          )}
+          <div class="acts">
+            <form method="post" class="status">
+              <input type="hidden" name="action" value="status" /><input type="hidden" name="case" value={k.id} />
+              <label class="sr-only" for={`st-${k.id}`}>Status sprawy: {k.title}</label>
+              <select class="input" id={`st-${k.id}`} name="status">
+                {CASE_STATUSES.map((s) => <option value={s} selected={s === k.status}>{caseStatusLabel[s]}</option>)}
+              </select>
+              <button class="btn btn-ghost btn-small">Zmień status</button>
+            </form>
+            {open && (
+              <details>
+                <summary>{k.next_step ? "Zrobione" : "Zapisz kontakt"}</summary>
+                <form method="post" class="inner">
+                  <input type="hidden" name="action" value="step-done" /><input type="hidden" name="case" value={k.id} />
+                  <div class="crm-row">
+                    <label class="field wide" for={`dt-${k.id}`}>Co zrobiłaś <span class="hint">trafi do historii z dzisiejszą datą; puste = nic; bez informacji o zdrowiu</span>
+                      <textarea class="input" id={`dt-${k.id}`} name="d_text" rows="2" maxlength="4000">{k.next_step ?? ""}</textarea>
+                    </label>
+                    <label class="field" for={`dk-${k.id}`}>Rodzaj
+                      <select class="input" id={`dk-${k.id}`} name="d_kind">
+                        {ENTRY_KINDS.map((e) => <option value={e}>{entryKindLabel[e]}</option>)}
+                      </select>
+                    </label>
+                    <label class="field" for={`dn-${k.id}`}>Kolejny krok <span class="hint">puste = brak</span><input class="input" id={`dn-${k.id}`} name="d_next_step" maxlength="300" /></label>
+                    <label class="field" for={`dd-${k.id}`}>Kiedy<input class="input" type="date" id={`dd-${k.id}`} name="d_next_step_on" /></label>
+                  </div>
+                  <div><button class="btn btn-primary btn-small">Zapisz</button></div>
+                </form>
+              </details>
+            )}
+            <details>
+              <summary>Popraw</summary>
+              <form method="post" class="inner">
+                <input type="hidden" name="action" value="edit-case" /><input type="hidden" name="case" value={k.id} />
+                <CrmFields part="case" uid={`ek${k.id}`} values={Object.fromEntries(Object.entries(k).map(([key, val]) => [`c_${key}`, val]))} />
+                <div><button class="btn btn-primary btn-small">Zapisz sprawę</button></div>
+              </form>
+            </details>
+            <details>
+              <summary>Usuń</summary>
+              <form method="post" class="inner confirm">
+                <input type="hidden" name="action" value="delete-case" /><input type="hidden" name="case" value={k.id} />
+                <label class="check" for={`del-k${k.id}`}><input type="checkbox" id={`del-k${k.id}`} name="confirm" required /><span>na pewno usuń tę sprawę (wpisy zostaną w historii)</span></label>
+                <div><button class="btn btn-ghost btn-small">Usuń sprawę</button></div>
+              </form>
+            </details>
+          </div>
+        </article>
+      );
+    })}
+    <details class="add">
+      <summary class="btn btn-ghost btn-small">Nowa sprawa</summary>
+      <form method="post" class="inner">
+        <input type="hidden" name="action" value="add-case" />
+        <CrmFields part="case" uid="ak" />
+        <div><button class="btn btn-primary btn-small">Dodaj sprawę</button></div>
+      </form>
+    </details>
+  </section>
+
+  <section class="box" id="historia" aria-labelledby="historia-h">
+    <h2 id="historia-h">Historia</h2>
+    <form method="post" class="inner add-entry">
+      <input type="hidden" name="action" value="add-entry" />
+      <CrmFields part="entry" uid="ae" cases={cases} />
+      <div><button class="btn btn-primary btn-small">Dodaj wpis</button></div>
+    </form>
+    {entries.length === 0 ? <p class="note">Historia jest pusta.</p> : (
+      <ol class="history">
+        {entries.map((e) => (
+          <li id={`wpis-${e.id}`} class:list={{ auto: e.kind === "status" }}>
+            <p class="meta">
+              <span class="nw"><b>{dayLabel(e.on_day)}</b></span> · {entryKindLabel[e.kind]}
+              {e.case_id && caseTitle.has(e.case_id) && <> · <a href={`#sprawa-${e.case_id}`}>{caseTitle.get(e.case_id)}</a></>}
+            </p>
+            <p class="msg">{e.text}</p>
+            {e.kind === "zapytanie" && (e.inquiry_id ? (
+              <details class="inq">
+                <summary>Treść zapytania</summary>
+                <p class="msg">{e.inquiry_message}</p>
+                <p class="note"><a href={`/panel/zapytania?pokaz=wszystkie#z${e.inquiry_id}`}>w zakładce Zapytania</a> · zniknie razem z zapytaniem po 12 miesiącach</p>
+              </details>
+            ) : <p class="note">Samo zapytanie zostało już usunięte (po 12 miesiącach).</p>)}
+            <div class="acts">
+              <details>
+                <summary>Popraw</summary>
+                <form method="post" class="inner">
+                  <input type="hidden" name="action" value="edit-entry" /><input type="hidden" name="entry" value={e.id} />
+                  <CrmFields part="entry" uid={`ee${e.id}`} cases={cases} fixedKind={e.kind === "zapytanie" || e.kind === "status" ? e.kind : undefined}
+                    values={{ e_on_day: e.on_day, e_kind: e.kind, e_case_id: e.case_id, e_text: e.text }} />
+                  <div><button class="btn btn-primary btn-small">Zapisz wpis</button></div>
+                </form>
+              </details>
+              <details>
+                <summary>Usuń</summary>
+                <form method="post" class="inner confirm">
+                  <input type="hidden" name="action" value="delete-entry" /><input type="hidden" name="entry" value={e.id} />
+                  <label class="check" for={`del-e${e.id}`}><input type="checkbox" id={`del-e${e.id}`} name="confirm" required /><span>na pewno usuń ten wpis</span></label>
+                  <div><button class="btn btn-ghost btn-small">Usuń wpis</button></div>
+                </form>
+              </details>
+            </div>
+          </li>
+        ))}
+      </ol>
+    )}
+  </section>
+</Panel>
+
+<style>
+  .msg { white-space: pre-wrap; max-width: 75ch; overflow-wrap: anywhere; }
+  .note-box { background: var(--sunk); border-radius: var(--radius); padding: 10px 14px; }
+  [id] { scroll-margin-top: 16px; }
+  /* a row of small buttons; an opened one takes a line of its own below, so its form has the full width */
+  .acts { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+  .acts > details[open] { flex-basis: 100%; order: 1; }
+  .inner { display: grid; gap: 12px; margin-top: 10px; }
+  .confirm { gap: 8px; }
+  .people { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+  .people li { display: grid; gap: 2px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .add > summary { list-style: none; }
+  .add > summary::-webkit-details-marker { display: none; }
+  .add[open] > summary { margin-bottom: 4px; }
+  .case { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--line); }
+  .case.closed { color: var(--ink-soft); }
+  .case-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+  .case h3 { font-size: 1.15rem; margin: 0; }
+  .next { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+  .status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .status .input { width: auto; min-height: 0; padding: 9px 40px 9px 14px; font-size: .92rem; }
+  .crm-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 12px 14px; align-items: end; }
+  .crm-row .wide { grid-column: 1 / -1; }
+  .crm-row textarea.input { min-height: 60px; }
+  .add-entry { margin: 0 0 6px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .history { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+  .history li { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .history li.auto .msg { color: var(--ink-soft); }
+  .meta { font-size: .92rem; }
+  .inq { font-size: .92rem; }
+  .inq > summary { font-weight: 500; }
+</style>

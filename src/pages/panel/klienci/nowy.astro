@@ -1,0 +1,112 @@
+---
+/**
+ * A new client, by hand or from a form inquiry (?zapytanie=<id>, the "Do klientów" button in Zapytania).
+ * From an inquiry the form starts filled in, and clients the sender may already be are offered first.
+ */
+import Panel from "@/layouts/Panel.astro";
+import CrmFields from "@/components/panel/CrmFields.astro";
+import { UserError } from "@/server/http";
+import { caseFromForm, clientFromForm, createClient, hasCase, hasPerson, inquiryClient, inquiryPrefill, matchingClients, personFromForm } from "@/server/crm";
+import { inquiryKindLabel } from "@/server/inquiries";
+import { back, formStrings } from "@/server/panel";
+
+export const prerender = false;
+
+const fromParam = Astro.url.searchParams.get("zapytanie");
+// a rejected form is rendered again in this response, with what was typed, instead of redirecting
+let formError: string | undefined;
+let values: Record<string, string> | undefined;
+let inquiryId = fromParam && /^\d+$/.test(fromParam) ? Number(fromParam) : undefined;
+
+if (Astro.request.method === "POST") {
+  const f = await Astro.request.formData().catch(() => new FormData());
+  const fromForm = String(f.get("inquiry") ?? "");
+  inquiryId = /^\d+$/.test(fromForm) ? Number(fromForm) : undefined;
+  try {
+    const id = createClient(clientFromForm(f), hasPerson(f) ? personFromForm(f) : null, hasCase(f) ? caseFromForm(f) : null, inquiryId);
+    return back(`/panel/klienci/${id}`, { ok: inquiryId !== undefined ? "Klient dodany. Zapytanie jest w jego historii i zniknęło z aktywnych zapytań." : "Klient dodany." });
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    formError = e.message;
+    values = formStrings(f);
+    Astro.response.status = 422;
+  }
+}
+
+const pre = inquiryId !== undefined ? inquiryPrefill(inquiryId) : undefined;
+const already = pre ? inquiryClient(pre.inquiry.id) : undefined;
+const matches = pre && !already ? matchingClients(pre.inquiry.email) : [];
+const start = values ?? pre?.values ?? { source: "od-nich" };
+const details = pre ? Object.entries(JSON.parse(pre.inquiry.details || "{}") as Record<string, string>) : [];
+const dt = (iso: string) => new Date(iso).toLocaleString("pl-PL", { timeZone: "Europe/Warsaw", dateStyle: "short", timeStyle: "short" });
+---
+<Panel title={pre ? "Nowy klient z zapytania" : "Nowy klient"}>
+  {inquiryId !== undefined && !pre && <p class="flash flash--err" role="alert">Nie ma już tego zapytania (zapytania znikają po 12 miesiącach). Możesz dodać klienta ręcznie.</p>}
+
+  {pre && (
+    <section class="box">
+      <h2>Zapytanie</h2>
+      <p><b>{pre.inquiry.name}</b> · <a href={`mailto:${pre.inquiry.email}`}>{pre.inquiry.email}</a>{pre.inquiry.phone && <> · {pre.inquiry.phone}</>}</p>
+      <p class="note">{inquiryKindLabel[pre.inquiry.kind] ?? pre.inquiry.kind}, {dt(pre.inquiry.created_at)}{details.length > 0 && <> · {details.map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(" · ")}</>}</p>
+      <p class="msg">{pre.inquiry.message}</p>
+      <p class="note">W historii klienta zostanie odnośnik do tego zapytania. Sama wiadomość znika razem z zapytaniem po 12 miesiącach, więc to, co ważne, wpisz w szczegóły sprawy.</p>
+    </section>
+  )}
+
+  {already ? (
+    <section class="box">
+      <p>To zapytanie jest już u klienta <a href={`/panel/klienci/${already.id}`}>{already.name}</a>.</p>
+    </section>
+  ) : (
+    <>
+      {matches.length > 0 && (
+        <section class="box">
+          <h2>To może być ktoś, kogo już masz</h2>
+          <ul class="matches">
+            {matches.map((m) => (
+              <li>
+                <form method="post" action={`/panel/klienci/${m.id}`}>
+                  <input type="hidden" name="action" value="from-inquiry" /><input type="hidden" name="inquiry" value={pre!.inquiry.id} />
+                  <span><a href={`/panel/klienci/${m.id}`}>{m.name}</a> <span class="note">({m.why})</span></span>
+                  <button class="btn btn-primary btn-small">Dodaj jako nową sprawę</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+          <p class="note">Jeśli to ktoś inny, wypełnij formularz niżej.</p>
+        </section>
+      )}
+
+      <form method="post" class="form-grid new-client">
+        {inquiryId !== undefined && pre && <input type="hidden" name="inquiry" value={inquiryId} />}
+        <section class="box">
+          <h2>Klient</h2>
+          <CrmFields part="client" uid="nc" values={start} />
+        </section>
+        <section class="box">
+          <h2>Osoba kontaktowa <span class="note">(opcjonalnie)</span></h2>
+          <CrmFields part="person" uid="np" values={start} optional />
+        </section>
+        <section class="box">
+          <h2>Pierwsza sprawa <span class="note">(opcjonalnie: zostaw tytuł pusty, żeby dodać ją później)</span></h2>
+          <CrmFields part="case" uid="nk" values={start} optional />
+        </section>
+        {formError && <p class="flash flash--err form-err" role="alert">{formError}</p>}
+        <div><button class="btn btn-primary" type="submit">Dodaj klienta</button> <a class="btn btn-ghost" href="/panel/klienci">Anuluj</a></div>
+      </form>
+    </>
+  )}
+</Panel>
+
+<style>
+  .msg { white-space: pre-wrap; max-width: 70ch; }
+  .matches { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  .matches form { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+  .new-client { gap: 20px; }
+  h2 .note { font-family: var(--body, inherit); font-size: .9rem; font-weight: 400; }
+</style>
+
+<script>
+  // a rejected form comes back at the top of a long page; bring its message into view
+  document.querySelector(".new-client .form-err")?.scrollIntoView({ block: "center" });
+</script>
