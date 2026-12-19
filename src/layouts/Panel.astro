@@ -10,8 +10,9 @@ interface Props {
   title: string;
 }
 const { title } = Astro.props;
-const ok = Astro.url.searchParams.get("ok");
-const err = Astro.url.searchParams.get("err");
+// a message carried by a redirect; a rejected form rendered again (POST) shows its own, not the one still in the address
+const ok = Astro.request.method === "GET" ? Astro.url.searchParams.get("ok") : null;
+const err = Astro.request.method === "GET" ? Astro.url.searchParams.get("err") : null;
 const mail = outboxStats();
 const backup = backupState(1).problem;
 const here = Astro.url.pathname;

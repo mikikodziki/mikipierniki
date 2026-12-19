@@ -54,7 +54,7 @@ const empty = q ? "Nikt nie pasuje do wyszukiwania." : filter === "wszyscy" ? "N
         <a class={`btn btn-small ${k === filter ? "btn-primary" : "btn-ghost"}`} href={url(k)} aria-current={k === filter ? "page" : undefined}>{clientFilterLabel[k]} ({counts[k]})</a>
       ))}
     </nav>
-    <p class="note">„W toku” to klienci z otwartą sprawą, „Zrealizowane” ci, z którymi coś już zrobiłaś, a teraz nic nie trwa. Klient znika sam 3 lata po ostatniej zmianie (polityka prywatności).</p>
+    <p class="note">„W toku” to klienci z otwartą sprawą, „Po realizacji” ci, dla których coś już zrobiłaś, a teraz nic nie trwa, a „Pozostali” to ci bez spraw albo tylko z takimi, które odpadły. Klient znika sam 3 lata po ostatniej zmianie (polityka prywatności, punkt 5).</p>
     {rows.length === 0 ? <p>{empty}</p> : (
       <div class="scroll">
         <table class="tbl">
@@ -66,14 +66,14 @@ const empty = q ? "Nikt nie pasuje do wyszukiwania." : filter === "wszyscy" ? "N
                 <tr>
                   <td>
                     <a href={`/panel/klienci/${c.id}`}><b>{c.name}</b></a>
-                    {c.state === "klienci" && <> <span class="pill pill--ok">zrealizowane</span></>}
+                    {c.state === "klienci" && <> <span class="pill pill--ok">po realizacji</span></>}
                     {(c.city || c.kind === "osoba") && <><br /><span class="note">{[c.kind === "osoba" ? "osoba prywatna" : null, c.city].filter(Boolean).join(", ")}</span></>}
                   </td>
                   <td data-label="Kontakt">
                     {p ? <>{p.name !== c.name && <>{p.name}{p.role && <span class="note">, {p.role}</span>}<br /></>}{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}{p.email && p.phone && <br />}{p.phone && <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`}>{p.phone}</a>}</> : ""}
                     {c.people.length > 1 && <><br /><span class="note">+ {c.people.length - 1} os.</span></>}
                   </td>
-                  <td data-label="W toku">
+                  <td data-label="Sprawy w toku">
                     {c.open.map((k) => (
                       <p class="case"><span class="pill">{caseStatusLabel[k.status]}</span> {k.title}{k.amount != null && <span class="note nw"> · {pln(k.amount)}</span>}</p>
                     ))}
@@ -86,7 +86,7 @@ const empty = q ? "Nikt nie pasuje do wyszukiwania." : filter === "wszyscy" ? "N
         </table>
       </div>
     )}
-    {counts.wszyscy > 0 && <p><a class="btn btn-ghost btn-small" href="/panel/eksport?co=klienci">Pobierz CSV (wszyscy z osobami)</a></p>}
+    {counts.wszyscy > 0 && <p><a class="btn btn-ghost btn-small" href="/panel/eksport?co=klienci">Pobierz CSV (wszyscy klienci i ich osoby kontaktowe)</a></p>}
   </section>
 </Panel>
 

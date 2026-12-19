@@ -2,6 +2,8 @@
 /** One client (src/server/crm.ts): data, contact people, cases with their next steps, and the history. */
 import Panel from "@/layouts/Panel.astro";
 import CrmFields from "@/components/panel/CrmFields.astro";
+import Err from "@/components/panel/FormError.astro";
+import SubmitOnce from "@/components/panel/SubmitOnce.astro";
 import { pln } from "@/lib/format";
 import {
   addCase, addEntry, addInquiryToClient, addPerson, CASE_STATUSES, caseFromForm, caseKindLabel, caseStatusLabel, clientFromForm, clientKindLabel, dayLabel,
@@ -9,12 +11,18 @@ import {
   sourceLabel, stepDone, today, updateCase, updateClient, updateEntry, updatePerson, websiteHref, type CaseStatus,
 } from "@/server/crm";
 import { UserError } from "@/server/http";
-import { back } from "@/server/panel";
+import { back, formStrings } from "@/server/panel";
 
 export const prerender = false;
 
-const id = Number(Astro.params.id);
+const id = /^\d{1,15}$/.test(Astro.params.id ?? "") ? Number(Astro.params.id) : NaN;
 const here = `/panel/klienci/${Astro.params.id}`;
+
+/**
+ * A rejected form is rendered again in this response (422), open, with what was typed and the message
+ * next to it, instead of a redirect that would lose the text and show the message far up the page.
+ */
+let failure: { action: string; row: string; values: Record<string, string>; message: string } | undefined;
 
 if (Astro.request.method === "POST") {
   const f = await Astro.request.formData().catch(() => new FormData());
@@ -34,7 +42,7 @@ if (Astro.request.method === "POST") {
       case "delete-client":
         confirmed();
         if (!deleteClient(id)) throw new UserError("Nie ma takiego klienta (mógł zostać usunięty).");
-        return back("/panel/klienci", { ok: "Klient usunięty razem z osobami, sprawami i historią." });
+        return back("/panel/klienci", { ok: "Klient usunięty razem z osobami, sprawami, historią i swoimi zapytaniami z formularza. Wiadomości w skrzynce i rezerwacje usuwasz osobno." });
       case "add-person":
         addPerson(id, personFromForm(f));
         at = "#osoby";
@@ -96,7 +104,7 @@ if (Astro.request.method === "POST") {
       case "from-inquiry":
         addInquiryToClient(id, row("inquiry"));
         at = "#sprawy";
-        ok = "Zapytanie dodane jako nowa sprawa. Zniknęło z aktywnych zapytań.";
+        ok = "Zapytanie dodane jako nowa sprawa. W Zapytaniach jest teraz w „Ukrytych”.";
         break;
       default:
         throw new UserError("Nieznana akcja.");
@@ -105,8 +113,10 @@ if (Astro.request.method === "POST") {
   } catch (e) {
     if (!(e instanceof UserError)) throw e;
     if (e.status === 404) return back("/panel/klienci", { err: e.message });
-    // the message shows at the top of the page, so no jump to the form's part
-    return back(here, { err: e.message });
+    // sent from the "new client" page, where this page's forms aren't: the message goes to the top of this one
+    if (action === "from-inquiry") return back(here, { err: e.message });
+    failure = { action, row: String(f.get("person") ?? f.get("case") ?? f.get("entry") ?? ""), values: formStrings(f), message: e.message };
+    Astro.response.status = 422;
   }
 }
 
@@ -120,8 +130,15 @@ const STATUS_PILL: Record<CaseStatus, string> = {
 };
 const tel = (p: string) => `tel:${p.replace(/[^\d+]/g, "")}`;
 const facts = [c.city, c.nip && `NIP ${c.nip}`, c.address].filter(Boolean);
+/** The rejected form, if it is this one (`row`: the person, case or entry it is about) */
+const fail = (action: string, row: number | string = "") => (failure && failure.action === action && failure.row === String(row) ? failure : undefined);
+/** Forms on this page; a rejection of anything else (an unknown action, a row gone meanwhile) shows at the top */
+const FORMS = ["save-client", "delete-client", "add-person", "edit-person", "delete-person", "status", "step-done", "add-case", "edit-case", "delete-case", "add-entry", "edit-entry", "delete-entry"];
+const rowGone = failure && failure.row !== "" && ![...people, ...cases, ...entries].some((r) => String(r.id) === failure!.row);
+const topError = failure && (!FORMS.includes(failure.action) || rowGone) ? failure : undefined;
 ---
 <Panel title={c.name}>
+  <Err f={topError} />
   <section class="box">
     <p class="note">{clientKindLabel[c.kind]} · {sourceLabel[c.source]} · w kartotece od {dayLabel(today(new Date(c.created_at)))}</p>
     {(facts.length > 0 || c.website) && (
@@ -130,19 +147,21 @@ const facts = [c.city, c.nip && `NIP ${c.nip}`, c.address].filter(Boolean);
     {c.notes && <p class="msg note-box">{c.notes}</p>}
     <div class="acts">
       <a class="btn btn-ghost btn-small" href="/panel/klienci">← Wszyscy klienci</a>
-      <details>
+      <details open={!!fail("save-client")}>
         <summary>Popraw dane</summary>
         <form method="post" class="inner">
           <input type="hidden" name="action" value="save-client" />
-          <CrmFields part="client" uid="ec" values={{ ...c }} />
+          <CrmFields part="client" uid="ec" values={fail("save-client")?.values ?? { ...c }} />
+          <Err f={fail("save-client")} />
           <div><button class="btn btn-primary btn-small">Zapisz dane</button></div>
         </form>
       </details>
-      <details>
+      <details open={!!fail("delete-client")}>
         <summary>Usuń klienta</summary>
         <form method="post" class="inner confirm">
           <input type="hidden" name="action" value="delete-client" />
-          <label class="check" for="del-client"><input type="checkbox" id="del-client" name="confirm" required /><span>usuń na stałe klienta z osobami, sprawami i historią (np. na prośbę o usunięcie danych)</span></label>
+          <label class="check" for="del-client"><input type="checkbox" id="del-client" name="confirm" required /><span>usuń na stałe klienta z osobami, sprawami, historią i jego zapytaniami z formularza (np. na prośbę o usunięcie danych)</span></label>
+          <Err f={fail("delete-client")} />
           <div><button class="btn btn-ghost btn-small">Usuń klienta</button></div>
         </form>
       </details>
@@ -159,19 +178,21 @@ const facts = [c.city, c.nip && `NIP ${c.nip}`, c.address].filter(Boolean);
           <p>{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}{p.email && p.phone && " · "}{p.phone && <a href={tel(p.phone)}>{p.phone}</a>}</p>
           {p.notes && <p class="note">{p.notes}</p>}
           <div class="acts">
-            <details>
-              <summary>Popraw</summary>
+            <details open={!!fail("edit-person", p.id)}>
+              <summary>Popraw<span class="sr-only"> osobę: {p.name}</span></summary>
               <form method="post" class="inner">
                 <input type="hidden" name="action" value="edit-person" /><input type="hidden" name="person" value={p.id} />
-                <CrmFields part="person" uid={`ep${p.id}`} values={{ p_name: p.name, p_role: p.role, p_email: p.email, p_phone: p.phone, p_notes: p.notes }} />
+                <CrmFields part="person" uid={`ep${p.id}`} values={fail("edit-person", p.id)?.values ?? { p_name: p.name, p_role: p.role, p_email: p.email, p_phone: p.phone, p_notes: p.notes }} />
+                <Err f={fail("edit-person", p.id)} />
                 <div><button class="btn btn-primary btn-small">Zapisz osobę</button></div>
               </form>
             </details>
-            <details>
-              <summary>Usuń</summary>
+            <details open={!!fail("delete-person", p.id)}>
+              <summary>Usuń<span class="sr-only"> osobę: {p.name}</span></summary>
               <form method="post" class="inner confirm">
                 <input type="hidden" name="action" value="delete-person" /><input type="hidden" name="person" value={p.id} />
                 <label class="check" for={`del-p${p.id}`}><input type="checkbox" id={`del-p${p.id}`} name="confirm" required /><span>na pewno usuń tę osobę</span></label>
+                <Err f={fail("delete-person", p.id)} />
                 <div><button class="btn btn-ghost btn-small">Usuń osobę</button></div>
               </form>
             </details>
@@ -179,11 +200,12 @@ const facts = [c.city, c.nip && `NIP ${c.nip}`, c.address].filter(Boolean);
         </li>
       ))}
     </ul>
-    <details class="add">
+    <details class="add" open={!!fail("add-person")}>
       <summary class="btn btn-ghost btn-small">Dodaj osobę</summary>
       <form method="post" class="inner">
         <input type="hidden" name="action" value="add-person" />
-        <CrmFields part="person" uid="ap" />
+        <CrmFields part="person" uid="ap" values={fail("add-person")?.values} />
+        <Err f={fail("add-person")} />
         <div><button class="btn btn-primary btn-small">Dodaj osobę</button></div>
       </form>
     </details>
@@ -223,41 +245,45 @@ const facts = [c.city, c.nip && `NIP ${c.nip}`, c.address].filter(Boolean);
                 {CASE_STATUSES.map((s) => <option value={s} selected={s === k.status}>{caseStatusLabel[s]}</option>)}
               </select>
               <button class="btn btn-ghost btn-small">Zmień status</button>
+              <Err f={fail("status", k.id)} />
             </form>
             {open && (
-              <details>
-                <summary>{k.next_step ? "Zrobione" : "Zapisz kontakt"}</summary>
+              <details open={!!fail("step-done", k.id)}>
+                <summary>{k.next_step ? "Zrobione…" : "Zapisz kontakt…"}<span class="sr-only"> w sprawie: {k.title}</span></summary>
                 <form method="post" class="inner">
                   <input type="hidden" name="action" value="step-done" /><input type="hidden" name="case" value={k.id} />
                   <div class="crm-row">
-                    <label class="field wide" for={`dt-${k.id}`}>Co zrobiłaś <span class="hint">trafi do historii z dzisiejszą datą; puste = nic; bez informacji o zdrowiu</span>
-                      <textarea class="input" id={`dt-${k.id}`} name="d_text" rows="2" maxlength="4000">{k.next_step ?? ""}</textarea>
+                    <label class="field wide" for={`dt-${k.id}`}>Co zrobiłaś <span class="hint">trafi do historii z dzisiejszą datą; zostaw puste, jeśli nie chcesz wpisu; bez informacji o zdrowiu</span>
+                      <textarea class="input" id={`dt-${k.id}`} name="d_text" rows="2" maxlength="4000">{fail("step-done", k.id)?.values.d_text ?? k.next_step ?? ""}</textarea>
                     </label>
                     <label class="field" for={`dk-${k.id}`}>Rodzaj
                       <select class="input" id={`dk-${k.id}`} name="d_kind">
-                        {ENTRY_KINDS.map((e) => <option value={e}>{entryKindLabel[e]}</option>)}
+                        {ENTRY_KINDS.map((e) => <option value={e} selected={fail("step-done", k.id)?.values.d_kind === e}>{entryKindLabel[e]}</option>)}
                       </select>
                     </label>
-                    <label class="field" for={`dn-${k.id}`}>Kolejny krok <span class="hint">puste = brak</span><input class="input" id={`dn-${k.id}`} name="d_next_step" maxlength="300" /></label>
-                    <label class="field" for={`dd-${k.id}`}>Kiedy<input class="input" type="date" id={`dd-${k.id}`} name="d_next_step_on" /></label>
+                    <label class="field" for={`dn-${k.id}`}>Kolejny krok <span class="hint">puste = sprawa nie ma następnego kroku</span><input class="input" id={`dn-${k.id}`} name="d_next_step" maxlength="300" value={fail("step-done", k.id)?.values.d_next_step ?? ""} /></label>
+                    <label class="field" for={`dd-${k.id}`}>Kiedy<input class="input" type="date" id={`dd-${k.id}`} name="d_next_step_on" value={fail("step-done", k.id)?.values.d_next_step_on ?? ""} /></label>
                   </div>
+                  <Err f={fail("step-done", k.id)} />
                   <div><button class="btn btn-primary btn-small">Zapisz</button></div>
                 </form>
               </details>
             )}
-            <details>
-              <summary>Popraw</summary>
+            <details open={!!fail("edit-case", k.id)}>
+              <summary>Popraw<span class="sr-only"> sprawę: {k.title}</span></summary>
               <form method="post" class="inner">
                 <input type="hidden" name="action" value="edit-case" /><input type="hidden" name="case" value={k.id} />
-                <CrmFields part="case" uid={`ek${k.id}`} values={Object.fromEntries(Object.entries(k).map(([key, val]) => [`c_${key}`, val]))} />
+                <CrmFields part="case" uid={`ek${k.id}`} values={fail("edit-case", k.id)?.values ?? Object.fromEntries(Object.entries(k).map(([key, val]) => [`c_${key}`, val]))} />
+                <Err f={fail("edit-case", k.id)} />
                 <div><button class="btn btn-primary btn-small">Zapisz sprawę</button></div>
               </form>
             </details>
-            <details>
-              <summary>Usuń</summary>
+            <details open={!!fail("delete-case", k.id)}>
+              <summary>Usuń<span class="sr-only"> sprawę: {k.title}</span></summary>
               <form method="post" class="inner confirm">
                 <input type="hidden" name="action" value="delete-case" /><input type="hidden" name="case" value={k.id} />
                 <label class="check" for={`del-k${k.id}`}><input type="checkbox" id={`del-k${k.id}`} name="confirm" required /><span>na pewno usuń tę sprawę (wpisy zostaną w historii)</span></label>
+                <Err f={fail("delete-case", k.id)} />
                 <div><button class="btn btn-ghost btn-small">Usuń sprawę</button></div>
               </form>
             </details>
@@ -265,11 +291,12 @@ const facts = [c.city, c.nip && `NIP ${c.nip}`, c.address].filter(Boolean);
         </article>
       );
     })}
-    <details class="add">
+    <details class="add" open={!!fail("add-case")}>
       <summary class="btn btn-ghost btn-small">Nowa sprawa</summary>
       <form method="post" class="inner">
         <input type="hidden" name="action" value="add-case" />
-        <CrmFields part="case" uid="ak" />
+        <CrmFields part="case" uid="ak" values={fail("add-case")?.values} />
+        <Err f={fail("add-case")} />
         <div><button class="btn btn-primary btn-small">Dodaj sprawę</button></div>
       </form>
     </details>
@@ -279,7 +306,8 @@ const facts = [c.city, c.nip && `NIP ${c.nip}`, c.address].filter(Boolean);
     <h2 id="historia-h">Historia</h2>
     <form method="post" class="inner add-entry">
       <input type="hidden" name="action" value="add-entry" />
-      <CrmFields part="entry" uid="ae" cases={cases} />
+      <CrmFields part="entry" uid="ae" cases={cases} values={fail("add-entry")?.values} />
+      <Err f={fail("add-entry")} />
       <div><button class="btn btn-primary btn-small">Dodaj wpis</button></div>
     </form>
     {entries.length === 0 ? <p class="note">Historia jest pusta.</p> : (
@@ -299,20 +327,22 @@ const facts = [c.city, c.nip && `NIP ${c.nip}`, c.address].filter(Boolean);
               </details>
             ) : <p class="note">Samo zapytanie zostało już usunięte (po 12 miesiącach).</p>)}
             <div class="acts">
-              <details>
-                <summary>Popraw</summary>
+              <details open={!!fail("edit-entry", e.id)}>
+                <summary>Popraw<span class="sr-only"> wpis z {dayLabel(e.on_day)}</span></summary>
                 <form method="post" class="inner">
                   <input type="hidden" name="action" value="edit-entry" /><input type="hidden" name="entry" value={e.id} />
                   <CrmFields part="entry" uid={`ee${e.id}`} cases={cases} fixedKind={e.kind === "zapytanie" || e.kind === "status" ? e.kind : undefined}
-                    values={{ e_on_day: e.on_day, e_kind: e.kind, e_case_id: e.case_id, e_text: e.text }} />
+                    values={fail("edit-entry", e.id)?.values ?? { e_on_day: e.on_day, e_kind: e.kind, e_case_id: e.case_id, e_text: e.text }} />
+                  <Err f={fail("edit-entry", e.id)} />
                   <div><button class="btn btn-primary btn-small">Zapisz wpis</button></div>
                 </form>
               </details>
-              <details>
-                <summary>Usuń</summary>
+              <details open={!!fail("delete-entry", e.id)}>
+                <summary>Usuń<span class="sr-only"> wpis z {dayLabel(e.on_day)}</span></summary>
                 <form method="post" class="inner confirm">
                   <input type="hidden" name="action" value="delete-entry" /><input type="hidden" name="entry" value={e.id} />
                   <label class="check" for={`del-e${e.id}`}><input type="checkbox" id={`del-e${e.id}`} name="confirm" required /><span>na pewno usuń ten wpis</span></label>
+                  <Err f={fail("delete-entry", e.id)} />
                   <div><button class="btn btn-ghost btn-small">Usuń wpis</button></div>
                 </form>
               </details>
@@ -322,7 +352,33 @@ const facts = [c.city, c.nip && `NIP ${c.nip}`, c.address].filter(Boolean);
       </ol>
     )}
   </section>
+  <SubmitOnce />
 </Panel>
+
+<script>
+  const err = document.querySelector<HTMLElement>(".form-err");
+  const flash = document.querySelector<HTMLElement>("main > .flash--ok");
+  const target = location.hash ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+  // a rejected form keeps the address it was sent from, with the fragment of an earlier change; without it
+  // the browser doesn't jump there over the form
+  if (err && location.hash) history.replaceState(history.state, "", location.pathname + location.search);
+  // after a change the page comes back at the part it was made in; the "saved" message goes there too
+  if (!err && flash && target) {
+    (target.querySelector(":scope > h2, :scope > .case-head, :scope > .meta") ?? target.firstElementChild)?.after(flash);
+    flash.tabIndex = -1;
+  }
+  // after the load, when the browser has done its own scrolling to the fragment
+  const show = () => {
+    if (err) {
+      err.scrollIntoView({ block: "center" });
+    } else if (flash && target) {
+      target.scrollIntoView({ block: "start" });
+      flash.focus({ preventScroll: true });
+    }
+  };
+  if (document.readyState === "complete") show();
+  else addEventListener("load", show, { once: true });
+</script>
 
 <style>
   .msg { white-space: pre-wrap; max-width: 75ch; overflow-wrap: anywhere; }

@@ -1,0 +1,8 @@
+---
+/** The message of a rejected panel form, shown next to it (the page scrolls it into view). */
+interface Props {
+  f?: { message: string };
+}
+const { f } = Astro.props;
+---
+{f && <p class="flash flash--err form-err" role="alert">{f.message}</p>}

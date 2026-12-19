@@ -29,18 +29,18 @@ const noHealth = "bez informacji o zdrowiu, np. alergiach";
 ---
 {part === "client" && (
   <div class="crm-grid">
-    <label class="field" for={id("kind")}>Kto to
+    <label class="field" for={id("kind")}>Rodzaj klienta
       <select class="input" id={id("kind")} name="kind">
         {CLIENT_KINDS.map((k) => <option value={k} selected={(v("kind") || "firma") === k}>{clientKindLabel[k]}</option>)}
       </select>
     </label>
-    <label class="field" for={id("name")}>Nazwa <span class="hint">osobę prywatną można pominąć</span>
+    <label class="field" for={id("name")}>Nazwa <span class="hint">u osoby prywatnej może zostać puste: weźmie imię i nazwisko z kontaktu</span>
       <input class="input" id={id("name")} name="name" maxlength="160" value={v("name")} />
     </label>
     <label class="field" for={id("city")}>Miasto <span class="hint">opcjonalnie</span><input class="input" id={id("city")} name="city" maxlength="80" value={v("city")} /></label>
     <label class="field" for={id("website")}>Strona www <span class="hint">opcjonalnie</span><input class="input" id={id("website")} name="website" maxlength="200" placeholder="np. firma.pl" value={v("website")} /></label>
     <label class="field" for={id("nip")}>NIP <span class="hint">do faktury</span><input class="input" id={id("nip")} name="nip" maxlength="20" inputmode="numeric" value={v("nip")} /></label>
-    <label class="field" for={id("source")}>Skąd
+    <label class="field" for={id("source")}>Źródło
       <select class="input" id={id("source")} name="source">
         {SOURCES.map((s) => <option value={s} selected={(v("source") || "od-nich") === s}>{sourceLabel[s]}</option>)}
       </select>
@@ -75,9 +75,9 @@ const noHealth = "bez informacji o zdrowiu, np. alergiach";
         {CASE_STATUSES.map((s) => <option value={s} selected={(v("c_status") || "nowa") === s}>{caseStatusLabel[s]}</option>)}
       </select>
     </label>
-    <label class="field" for={id("c_amount")}>Kwota (zł) <span class="hint">oferty albo zamówienia</span><input class="input" id={id("c_amount")} name="c_amount" inputmode="numeric" pattern="[0-9 ]{1,9}" value={v("c_amount")} /></label>
-    <label class="field" for={id("c_due_on")}>Termin realizacji <span class="hint">odbiór, warsztaty</span><input class="input" type="date" id={id("c_due_on")} name="c_due_on" value={v("c_due_on")} /></label>
-    <label class="field" for={id("c_deposit_on")}>Zadatek wpłacony <span class="hint">kiedy</span><input class="input" type="date" id={id("c_deposit_on")} name="c_deposit_on" value={v("c_deposit_on")} /></label>
+    <label class="field" for={id("c_amount")}>Kwota (zł) <span class="hint">oferty albo zamówienia, opcjonalnie</span><input class="input" id={id("c_amount")} name="c_amount" inputmode="numeric" pattern="[0-9 ]{1,9}" value={v("c_amount")} /></label>
+    <label class="field" for={id("c_due_on")}>Termin realizacji <span class="hint">odbiór, warsztaty; opcjonalnie</span><input class="input" type="date" id={id("c_due_on")} name="c_due_on" value={v("c_due_on")} /></label>
+    <label class="field" for={id("c_deposit_on")}>Zadatek wpłacony <span class="hint">data wpłaty, opcjonalnie</span><input class="input" type="date" id={id("c_deposit_on")} name="c_deposit_on" value={v("c_deposit_on")} /></label>
     <label class="field wide" for={id("c_details")}>Szczegóły <span class="hint">liczba sztuk, osób, motyw; {noHealth}</span>
       <textarea class="input" id={id("c_details")} name="c_details" rows="3" maxlength="4000">{v("c_details")}</textarea>
     </label>
